@@ -132,3 +132,38 @@ CREATE INDEX IF NOT EXISTS idx_offers_platform_external ON offers(platform, exte
 INSERT INTO app_settings(key,value) VALUES
 ('whatsapp_publishing','{"enabled":false}'::jsonb)
 ON CONFLICT(key) DO NOTHING;
+
+
+-- Mercado Livre OAuth state, tokens and webhook inbox.
+CREATE TABLE IF NOT EXISTS meli_oauth_states (
+  state TEXT PRIMARY KEY,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_meli_oauth_states_expiry ON meli_oauth_states(expires_at);
+
+CREATE TABLE IF NOT EXISTS meli_oauth_tokens (
+  user_id TEXT PRIMARY KEY,
+  access_token TEXT NOT NULL,
+  refresh_token TEXT NOT NULL,
+  token_type VARCHAR(30) NOT NULL DEFAULT 'Bearer',
+  scope TEXT,
+  expires_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS meli_notifications (
+  request_id VARCHAR(200) PRIMARY KEY,
+  application_id TEXT,
+  user_id TEXT,
+  topic VARCHAR(100) NOT NULL,
+  resource TEXT NOT NULL,
+  sent_at TIMESTAMPTZ,
+  received_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  process_status VARCHAR(30) NOT NULL DEFAULT 'received',
+  payload JSONB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_meli_notifications_status_received
+  ON meli_notifications(process_status, received_at DESC);
+CREATE INDEX IF NOT EXISTS idx_meli_notifications_topic_received
+  ON meli_notifications(topic, received_at DESC);
