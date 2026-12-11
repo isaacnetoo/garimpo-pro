@@ -1,0 +1,49 @@
+services:
+  - type: web
+    name: garimpo-pro
+    runtime: node
+    plan: free
+    buildCommand: PUPPETEER_SKIP_DOWNLOAD=true npm ci
+    startCommand: npm run db:init && npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: garimpo-pro-db
+          property: connectionString
+      - key: PGSSL
+        value: "false"
+      - key: ADMIN_USER
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: SHOPEE_ENABLED
+        value: "true"
+      - key: SHOPEE_APP_ID
+        sync: false
+      - key: SHOPEE_APP_SECRET
+        sync: false
+      - key: SHOPEE_API_URL
+        value: https://open-api.affiliate.shopee.com.br/graphql
+      - key: MELI_ENABLED
+        value: "false"
+      - key: WHATSAPP_ENABLED
+        value: "false"
+      - key: WHATSAPP_AUTO_SEND
+        value: "false"
+      - key: SCAN_CRON
+        value: "0 * * * *"
+      - key: MIN_RATING
+        value: "4.5"
+      - key: MIN_REVIEWS
+        value: "20"
+      - key: MIN_SCORE
+        value: "75"
+
+databases:
+  - name: garimpo-pro-db
+    plan: free
+    databaseName: garimpo_pro
+    user: garimpo_pro_user
