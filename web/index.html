@@ -1,0 +1,799 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#111326">
+    <meta name="description" content="Garimpo Pro — central inteligente de ofertas, integrações e publicações.">
+
+    <title>Garimpo Pro | Painel</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+
+    <link
+        href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap"
+        rel="stylesheet"
+    >
+
+    <link rel="stylesheet" href="assets/app.css">
+
+
+</head>
+
+<body>
+
+<div class="shell">
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar" id="sidebar">
+
+        <div class="brand">
+            <b class="mark">G</b>
+
+            <div>
+                <strong>garimpo<span>pro</span></strong>
+                <small>COMMERCE INTELLIGENCE</small>
+            </div>
+        </div>
+
+        <div class="workspace">
+            ●
+            <div>
+                <b>Operação principal</b>
+                <small>Ambiente de administração</small>
+            </div>
+        </div>
+
+        <label>OPERAÇÃO</label>
+
+        <nav>
+            <button class="active" data-page="overview">
+                ◫　Visão geral
+            </button>
+
+            <button data-page="sales">
+                ▥　Vendas e comissões <em>LIVE</em>
+            </button>
+
+            <button data-page="deals">
+                ✳　Garimpo de ofertas
+            </button>
+
+            <button data-page="sources">
+                ⌁　Fontes espelhadas
+            </button>
+
+            <button data-page="publishing">
+                ↗　Publicações
+            </button>
+        </nav>
+
+        <label>GESTÃO</label>
+
+        <nav>
+            <button data-page="integrations">
+                ⛓　Integrações
+            </button>
+
+            <button data-page="settings">
+                ⚙　Configurações
+            </button>
+        </nav>
+
+        <div class="sidefoot">
+            <b>● Sistema em preparação</b>
+            <small>Integrações não conectadas</small>
+
+            <hr>
+
+            <b>GP　 Administrador</b>
+        </div>
+
+    </aside>
+
+    <!-- CONTEÚDO PRINCIPAL -->
+    <main>
+
+        <header>
+            <button id="menu">☰</button>
+
+            <span>
+                Garimpo Pro　/　
+                <b id="crumb">Visão geral</b>
+            </span>
+
+            <small id="date"></small>
+        </header>
+
+        <!-- VISÃO GERAL -->
+        <section class="page" id="overview">
+
+            <div class="heading">
+                <div>
+                    <small>CENTRAL DE OPERAÇÕES</small>
+                    <h1>Visão geral</h1>
+                    <p>
+                        Acompanhe a saúde da operação, suas vendas e oportunidades.
+                    </p>
+                </div>
+
+                <select id="overview-period" aria-label="Período do painel">
+                    <option>Últimos 30 dias</option>
+                    <option>Hoje</option>
+                    <option>Últimos 7 dias</option>
+                    <option>Este mês</option>
+                </select>
+            </div>
+
+            <div class="notice">
+                ⓘ
+                <div>
+                    <b>Ambiente de demonstração</b>
+                    <small>
+                        Os números são ilustrativos. Conecte as contas de afiliado para carregar dados reais.
+                    </small>
+                </div>
+
+                <button data-go="integrations">
+                    Configurar integrações →
+                </button>
+            </div>
+
+            <h2>Desempenho comercial</h2>
+
+            <p class="sub">
+                Indicadores consolidados dos marketplaces
+            </p>
+
+            <div class="kpis">
+
+                <article>
+                    <small>Vendas atribuídas</small>
+                    <b>R$ 18.492,70</b>
+                    <em>↑ 12,8% vs. período anterior</em>
+                </article>
+
+                <article>
+                    <small>Comissão estimada</small>
+                    <b>R$ 1.284,36</b>
+                    <em>↑ 8,4% vs. período anterior</em>
+                </article>
+
+                <article>
+                    <small>Pedidos atribuídos</small>
+                    <b>246</b>
+                    <em>↑ 16,2% vs. período anterior</em>
+                </article>
+
+                <article>
+                    <small>Cliques nos links</small>
+                    <b>12.840</b>
+                    <em class="down">↓ 2,1% vs. período anterior</em>
+                </article>
+
+            </div>
+
+            <div class="cols">
+
+                <article class="panel">
+
+                    <div class="panelhead">
+                        <div>
+                            <h3>Vendas e comissões</h3>
+                            <small>Evolução diária no período selecionado</small>
+                        </div>
+
+                        <span>● Vendas　● Comissão</span>
+                    </div>
+
+                    <b class="big">R$ 18.492,70</b>
+
+                    <small>em vendas atribuídas</small>
+
+                    <canvas id="chart" height="150"></canvas>
+
+                    <div class="axis">
+                        01 Jun
+                        <span>07 Jun</span>
+                        <span>14 Jun</span>
+                        <span>21 Jun</span>
+                        <span>30 Jun</span>
+                    </div>
+
+                </article>
+
+                <article class="panel">
+
+                    <h3>Marketplaces</h3>
+                    <small>Conexão das plataformas</small>
+
+                    <div class="platform">
+                        <b class="logo shopee">S</b>
+
+                        <div>
+                            <strong>Shopee</strong>
+                            <small>Não conectada</small>
+                        </div>
+
+                        <em>Pendente</em>
+                    </div>
+
+                    <div class="platform">
+                        <b class="logo ml">M</b>
+
+                        <div>
+                            <strong>Mercado Livre</strong>
+                            <small>Não conectado</small>
+                        </div>
+
+                        <em>Pendente</em>
+                    </div>
+
+                    <div class="empty">
+                        Sem dados sincronizados.<br>
+                        Conecte suas contas para visualizar resultados.
+                    </div>
+
+                </article>
+
+            </div>
+
+            <div class="cols">
+
+                <article class="panel">
+
+                    <h3>Atividade da operação</h3>
+                    <p class="sub">Resumo dos processos automatizados</p>
+
+                    <div class="line">
+                        ⌕　<b>Garimpo de ofertas</b>
+                        <small>Próxima varredura conforme configuração</small>
+                        <strong>—</strong>
+                    </div>
+
+                    <div class="line">
+                        ⌁　<b>Fontes externas</b>
+                        <small>Conectores aguardando configuração</small>
+                        <strong>0</strong>
+                    </div>
+
+                    <div class="line">
+                        ↗　<b>Publicações</b>
+                        <small>Nenhum grupo conectado</small>
+                        <strong>0</strong>
+                    </div>
+
+                </article>
+
+                <article class="panel">
+
+                    <h3>Qualidade das oportunidades</h3>
+                    <p class="sub">Critérios atuais de aprovação</p>
+
+                    <div class="line">
+                        Nota mínima
+                        <strong>4,5 ★</strong>
+                    </div>
+
+                    <div class="line">
+                        Avaliações mínimas
+                        <strong>20</strong>
+                    </div>
+
+                    <div class="line">
+                        Pontuação mínima
+                        <strong>75 / 100</strong>
+                    </div>
+
+                    <div class="line">
+                        Frequência de busca
+                        <strong>A cada 1 hora</strong>
+                    </div>
+
+                </article>
+
+            </div>
+
+        </section>
+
+        <!-- VENDAS E COMISSÕES -->
+        <section class="page hidden" id="sales">
+
+            <div class="heading">
+                <div>
+                    <small>RESULTADOS</small>
+                    <h1>Vendas e comissões</h1>
+                    <p>
+                        Pedidos, receita atribuída e comissões dos marketplaces.
+                    </p>
+                </div>
+
+                <button class="primary" id="sync-sales" type="button">↻ Sincronizar</button>
+            </div>
+
+            <div class="notice">
+                ⓘ
+                <div>
+                    <b>Dados ainda não conectados</b>
+                    <small>
+                        A atualização depende da disponibilidade e do prazo de cada marketplace.
+                    </small>
+                </div>
+
+                <button data-go="integrations">
+                    Conectar contas →
+                </button>
+            </div>
+
+            <div class="kpis">
+
+                <article>
+                    <small>Receita atribuída</small>
+                    <b>—</b>
+                    <em>Aguardando integração</em>
+                </article>
+
+                <article>
+                    <small>Comissão estimada</small>
+                    <b>—</b>
+                    <em>Aguardando integração</em>
+                </article>
+
+                <article>
+                    <small>Pedidos</small>
+                    <b>—</b>
+                    <em>Aguardando integração</em>
+                </article>
+
+                <article>
+                    <small>Taxa de conversão</small>
+                    <b>—</b>
+                    <em>Depende dos dados de cliques</em>
+                </article>
+
+            </div>
+
+            <article class="panel empty large">
+                <h3>Pedidos e conversões</h3>
+
+                <b>Aguardando conexão com os marketplaces</b>
+
+                <p>
+                    Os pedidos aparecerão com produto, data, valor, comissão e status após a integração.
+                </p>
+            </article>
+
+        </section>
+
+        <!-- GARIMPO DE OFERTAS -->
+        <section class="page hidden" id="deals">
+
+            <div class="heading">
+                <div>
+                    <small>AQUISIÇÃO</small>
+                    <h1>Garimpo de ofertas</h1>
+                    <p>
+                        Oportunidades encontradas, pontuação e histórico de preços.
+                    </p>
+                </div>
+
+                <button class="primary" id="run-scan-button" type="button">▶ Executar varredura</button>
+                        <p id="scan-result" class="sub" role="status" aria-live="polite"></p>
+            </div>
+
+            <div class="kpis">
+
+                <article>
+                    <small>Ofertas analisadas</small>
+                    <b>—</b>
+                    <em>Aguardando coletores</em>
+                </article>
+
+                <article>
+                    <small>Aprovadas</small>
+                    <b>—</b>
+                    <em>Score mínimo 75</em>
+                </article>
+
+                <article>
+                    <small>Rejeitadas</small>
+                    <b>—</b>
+                    <em>Filtros eliminatórios</em>
+                </article>
+
+                <article>
+                    <small>Publicadas</small>
+                    <b>—</b>
+                    <em>Distribuição centralizada</em>
+                </article>
+
+            </div>
+
+            <article class="panel empty large">
+                <h3>Motor de garimpo</h3>
+
+                <p>
+                    Shopee, Mercado Livre e fontes externas alimentarão o mesmo motor de avaliação.
+                </p>
+            </article>
+
+        </section>
+
+        <!-- FONTES ESPELHADAS -->
+        <section class="page hidden" id="sources">
+
+            <div class="heading">
+                <div>
+                    <small>ENTRADA DE OPORTUNIDADES</small>
+                    <h1>Fontes espelhadas</h1>
+                    <p>
+                        Gerencie os canais externos que alimentam a fila de ofertas.
+                    </p>
+                </div>
+
+                <button class="primary" id="add-source" type="button">＋ Adicionar fonte</button>
+            </div>
+
+            <div class="cards">
+
+                <article>
+                    <b class="sourceicon">➤</b>
+                    <h3>Telegram</h3>
+                    <p>
+                        Canais e grupos onde o bot tenha sido adicionado e autorizado.
+                    </p>
+                    <em>Pendente</em>
+                </article>
+
+                <article>
+                    <b class="sourceicon">◎</b>
+                    <h3>Sites de ofertas</h3>
+                    <p>
+                        Feeds RSS/Atom, APIs e sites com acesso permitido.
+                    </p>
+                    <em>Pendente</em>
+                </article>
+
+                <article>
+                    <b class="sourceicon">◉</b>
+                    <h3>WhatsApp de terceiros</h3>
+                    <p>
+                        Somente fontes com autorização e integração compatível.
+                    </p>
+                    <em class="warn">Requer validação</em>
+                </article>
+
+                <article>
+                    <b class="sourceicon">✳</b>
+                    <h3>Outras plataformas</h3>
+                    <p>
+                        Canais promocionais com API, feed ou acesso permitido.
+                    </p>
+                    <em>Pendente</em>
+                </article>
+
+            </div>
+
+            <article class="panel empty">
+                <h3>Fila de ofertas recebidas</h3>
+                <p>Nenhuma oferta recebida ainda.</p>
+            </article>
+
+        </section>
+
+        <!-- PUBLICAÇÕES -->
+        <section class="page hidden" id="publishing">
+
+            <div class="heading">
+                <div>
+                    <small>DISTRIBUIÇÃO</small>
+                    <h1>Publicações</h1>
+                    <p>
+                        Controle os envios para todos os grupos cadastrados.
+                    </p>
+                </div>
+
+                <button class="primary" type="button" data-go="integrations">＋ Conectar / atualizar grupos</button>
+            </div>
+
+            <div class="notice">
+                ⓘ
+                <div>
+                    <b>Distribuição centralizada</b>
+                    <small>
+                        Cada oferta será formatada uma vez e enviada para todos os destinos habilitados.
+                    </small>
+                </div>
+            </div>
+
+            <article class="panel publication-groups-panel">
+                <div class="publication-groups-head">
+                    <div>
+                        <h3>Destinos do WhatsApp</h3>
+                        <p class="sub">Selecione de 2 a 5 grupos encontrados na sua conta conectada.</p>
+                    </div>
+                    <button class="outline" id="refresh-publication-groups" type="button">↻ Atualizar grupos</button>
+                </div>
+
+                <div id="publication-groups-list">
+                    <p class="sub">Carregando grupos...</p>
+                </div>
+
+                <div class="publication-groups-footer">
+                    <span id="publication-selection-count">0 de 5 grupos selecionados (mínimo 2)</span>
+                    <button class="primary" id="save-publication-groups" type="button" disabled>Salvar destinos</button>
+                </div>
+                <div class="publication-test" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:18px;padding-top:16px;border-top:1px solid #eeeaf4;">
+                    <button class="outline" id="send-whatsapp-test" type="button">Enviar mensagem de teste</button>
+                    <span id="whatsapp-test-result" class="sub" role="status" aria-live="polite">Envia uma única mensagem para um dos grupos selecionados (escolhido automaticamente).</span>
+                </div>
+            </article>
+
+        </section>
+
+        <!-- INTEGRAÇÕES -->
+        <section class="page hidden" id="integrations">
+
+            <div class="heading">
+                <div>
+                    <small>CONTAS E SERVIÇOS</small>
+                    <h1>Integrações</h1>
+                    <p>
+                        Conecte suas contas e configure as fontes de dados.
+                    </p>
+                </div>
+            </div>
+
+            <div class="cards integrations">
+
+                <!-- SHOPEE -->
+                <article>
+
+                    <div class="platform">
+                        <b class="logo shopee">S</b>
+                        <em class="warn">Acesso pendente</em>
+                    </div>
+
+                    <h3>Shopee Afiliados</h3>
+
+                    <p>
+                        Open API oficial para links, conversões e comissões, conforme permissões liberadas para sua conta.
+                    </p>
+
+                    <label>App ID</label>
+                    <input disabled placeholder="Disponível após liberação da API">
+
+                    <label>App Secret</label>
+                    <input disabled placeholder="Credencial protegida">
+
+                    <button class="outline" disabled>
+                        Conectar Shopee
+                    </button>
+
+                    <small>
+                        Você informou que ainda não possui acesso à Open API. Solicite a liberação antes de inserir credenciais.
+                    </small>
+
+                </article>
+
+                <!-- MERCADO LIVRE -->
+                <article>
+
+                    <div class="platform">
+                        <b class="logo ml">M</b>
+                        <em>Pendente</em>
+                    </div>
+
+                    <h3>Mercado Livre Afiliados</h3>
+
+                    <p>
+                        Integração a implementar após confirmar endpoints e permissões disponíveis para sua conta.
+                    </p>
+
+                    <label>Estado da conexão</label>
+
+                    <input
+                        disabled
+                        value="Aguardando configuração OAuth/API"
+                    >
+
+                    <button class="outline" disabled>
+                        Conectar Mercado Livre
+                    </button>
+
+                    <small>
+                        Não insira senha da conta. A autenticação deverá usar fluxo seguro e tokens criptografados no servidor.
+                    </small>
+
+                </article>
+
+            </div>
+
+            <!-- WHATSAPP -->
+            <article class="panel whatsapp-panel">
+
+                <div class="panelhead">
+
+                    <div>
+                        <h3>WhatsApp</h3>
+
+                        <small>
+                            Conecte seu aparelho para habilitar publicações nos grupos.
+                        </small>
+                    </div>
+
+                    <span
+                        id="whatsapp-status"
+                        class="status-pill"
+                    >
+                        Desconectado
+                    </span>
+
+                </div>
+
+                <div class="whatsapp-actions">
+
+                    <button
+                        class="primary"
+                        id="whatsapp-connect"
+                        type="button"
+                    >
+                        Conectar WhatsApp
+                    </button>
+
+                    <button
+                        class="outline"
+                        id="whatsapp-refresh"
+                        type="button"
+                    >
+                        Atualizar status
+                    </button>
+
+                </div>
+
+                <p id="whatsapp-message" class="sub">
+                    Clique em "Conectar WhatsApp" para gerar o QR Code.
+                </p>
+
+                <div id="whatsapp-qr-container" hidden>
+
+                    <p>
+                        <b>Leia o QR Code com seu celular</b>
+                    </p>
+
+                    <img
+                        id="whatsapp-qr-code"
+                        alt="QR Code para conectar o WhatsApp"
+                    >
+
+                    <small>
+                        Abra o WhatsApp no celular, acesse Aparelhos conectados e escaneie o código.
+                    </small>
+
+                </div>
+
+            </article>
+
+            <!-- SEGURANÇA -->
+            <article class="panel">
+
+                <h3>Segurança das credenciais</h3>
+
+                <p>
+                    As chaves serão armazenadas somente no backend, criptografadas e com acesso restrito.
+                </p>
+
+            </article>
+
+        </section>
+
+        <!-- CONFIGURAÇÕES -->
+        <section class="page hidden" id="settings">
+
+            <div class="heading">
+
+                <div>
+                    <small>CONTROLE DO AGENTE</small>
+                    <h1>Configurações</h1>
+                    <p>
+                        Ajuste os critérios de busca, avaliação e publicação.
+                    </p>
+                </div>
+
+                <button class="primary" id="save" type="button">
+                    Salvar configurações
+                </button>
+
+            </div>
+
+            <div class="cols">
+
+                <article class="panel">
+
+                    <h3>Distribuição por categoria</h3>
+
+                    <p class="sub">
+                        A soma dos pesos deve totalizar 100%.
+                    </p>
+
+                    <div class="setting">
+                        Perfumaria e cuidados pessoais
+                        <input type="number" value="50" min="0" max="100" aria-label="Peso de perfumaria">
+                    </div>
+
+                    <div class="setting">
+                        Tênis
+                        <input type="number" value="25" min="0" max="100" aria-label="Peso de tênis">
+                    </div>
+
+                    <div class="setting">
+                        Camisetas
+                        <input type="number" value="15" min="0" max="100" aria-label="Peso de camisetas">
+                    </div>
+
+                    <div class="setting">
+                        Artigos em geral
+                        <input type="number" value="10" min="0" max="100" aria-label="Peso de artigos em geral">
+                    </div>
+
+                    <p>
+                        Total: <b id="total">100%</b>
+                    </p>
+
+                </article>
+
+                <article class="panel">
+
+                    <h3>Filtros obrigatórios</h3>
+
+                    <div class="setting">
+                        Nota mínima
+                        <input type="number" value="4.5" min="0" max="5" step=".1" aria-label="Nota mínima">
+                    </div>
+
+                    <div class="setting">
+                        Avaliações mínimas
+                        <input type="number" value="20" min="0" step="1" aria-label="Avaliações mínimas">
+                    </div>
+
+                    <div class="setting">
+                        Pontuação mínima
+                        <input type="number" value="75" min="0" max="100" aria-label="Pontuação mínima">
+                    </div>
+
+                    <div class="setting">
+                        Frequência
+
+                        <select id="scan-frequency" aria-label="Frequência da varredura">
+                            <option>A cada 1 hora</option>
+                            <option>A cada 30 minutos</option>
+                            <option>A cada 2 horas</option>
+                        </select>
+                    </div>
+
+                    <div class="setting">
+                        Publicação automática
+                        <input type="checkbox" id="auto-publish-setting" checked aria-label="Publicação automática">
+                    </div>
+
+                </article>
+
+            </div>
+
+        </section>
+
+        <footer>
+            Garimpo Pro · Painel administrativo
+            <span>Commerce intelligence · Painel operacional</span>
+        </footer>
+
+    </main>
+
+</div>
+
+<script src="assets/app.js"></script>
+
+</body>
+</html>

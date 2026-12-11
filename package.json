@@ -1,0 +1,26 @@
+{
+  "name": "garimpo-pro",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Motor automatizado de descoberta e avaliação de ofertas",
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "scan": "node src/jobs/run-scan.js",
+    "test": "node --test",
+    "db:init": "node src/jobs/init-db.js",
+    "check": "node --check src/server.js",
+    "shopee:test": "node test/shopee-connection.test.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "node-cron": "^3.0.3",
+    "pg": "^8.13.1",
+    "whatsapp-web.js": "github:wwebjs/whatsapp-web.js#38eb45b",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {}
+}

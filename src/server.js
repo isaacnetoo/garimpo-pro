@@ -1,0 +1,161 @@
+import express from "express";
+import cors from "cors";
+import cron from "node-cron";
+import { config } from "./config.js";
+import { query, pool } from "./db.js";
+import { runScan } from "./jobs/scan-job.js";
+import { scoreDeal } from "./services/deal-scorer.js";
+import { allSettings, getSetting, setSetting } from "./services/settings-service.js";
+import { createAffiliateLink } from "./services/affiliate-link-service.js";
+import { RssCollector } from "./collectors/feeds/rss.js";
+import { enqueueQualifiedOffer } from "./services/publication-service.js";
+
+const app=express();
+const whatsappClient = await import("./publishers/whatsapp/client.js");
+const { processWhatsAppQueue } = await import("./publishers/whatsapp/queue-worker.js");
+const allowedOrigins=process.env.CORS_ORIGIN?.split(",").map(x=>x.trim()).filter(Boolean);
+if (process.env.NODE_ENV === "production" && (!process.env.ADMIN_USER || !process.env.ADMIN_PASSWORD || process.env.ADMIN_PASSWORD.length < 16)) {
+  throw new Error("Em produção, configure ADMIN_USER e ADMIN_PASSWORD com pelo menos 16 caracteres.");
+}
+app.disable("x-powered-by");
+app.use((req,res,next)=>{res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("Referrer-Policy","same-origin");res.setHeader("X-Frame-Options","DENY");res.setHeader("Permissions-Policy","camera=(), microphone=(), geolocation=()");next();});
+app.use(cors({origin:allowedOrigins?.length?allowedOrigins:false}));
+app.use(express.json({limit:"1mb"}));
+// Basic Auth protects both the dashboard and API in production; /health remains available for uptime checks.
+app.use((req,res,next)=>{
+  if (process.env.NODE_ENV !== "production" || req.path === "/health") return next();
+  const header=req.headers.authorization||"";
+  if (!header.startsWith("Basic ")) { res.setHeader("WWW-Authenticate",'Basic realm="Garimpo Pro"'); return res.status(401).send("Autenticação necessária."); }
+  let credentials=""; try { credentials=Buffer.from(header.slice(6),"base64").toString("utf8"); } catch {}
+  const separator=credentials.indexOf(":");
+  const user=separator>=0?credentials.slice(0,separator):"";
+  const password=separator>=0?credentials.slice(separator+1):"";
+  if (user !== process.env.ADMIN_USER || password !== process.env.ADMIN_PASSWORD) { res.setHeader("WWW-Authenticate",'Basic realm="Garimpo Pro"'); return res.status(401).send("Credenciais inválidas."); }
+  next();
+});
+app.use(express.static("web"));
+const asyncRoute=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
+app.get("/health",asyncRoute(async(_req,res)=>{await query("SELECT 1");res.json({ok:true,service:"garimpo-pro",database:"connected",integrations:{shopee:config.platforms.shopee.enabled?"enabled":"waiting_credentials",mercado_livre:config.platforms.mercadoLivre.enabled?"enabled":"disabled",whatsapp:config.whatsapp.enabled?"configured":"pending_provider"}})}));
+app.get("/api/dashboard",asyncRoute(async(_req,res)=>{const [totals,scans,groups,sources,pubs,commission]=await Promise.all([
+ query("SELECT status,COUNT(*)::int total FROM offers GROUP BY status"),query("SELECT id,started_at,finished_at,status,products_found,products_qualified,products_rejected FROM scan_logs ORDER BY started_at DESC LIMIT 10"),query("SELECT COUNT(*)::int total,COUNT(*) FILTER(WHERE active)::int active FROM publication_groups"),query("SELECT COUNT(*)::int total,COUNT(*) FILTER(WHERE active)::int active FROM sources"),query("SELECT status,COUNT(*)::int total FROM publications GROUP BY status"),query("SELECT COALESCE(SUM(commission_amount) FILTER(WHERE status='approved'),0)::numeric(12,2) approved,COALESCE(SUM(commission_amount) FILTER(WHERE status IN ('pending','processing')),0)::numeric(12,2) pending FROM affiliate_events")]);res.json({totals:totals.rows,scans:scans.rows,groups:groups.rows[0],sources:sources.rows[0],publications:pubs.rows,commissions:commission.rows[0]});}));
+app.get("/api/offers",asyncRoute(async(req,res)=>{const status=String(req.query.status||"qualified");const limit=Math.min(Math.max(Number(req.query.limit||50),1),200);const r=await query("SELECT id,platform,external_id,title,category,product_url,affiliate_url,image_url,current_price,previous_price,rating,review_count,score,status,rejection_reason,last_seen_at FROM offers WHERE ($1='all' OR status=$1) ORDER BY score DESC,last_seen_at DESC LIMIT $2",[status,limit]);res.json(r.rows)}));
+app.post("/api/offers/intake",asyncRoute(async(req,res)=>{const p=req.body;if(!p.platform||!p.externalId||!p.title||!p.productUrl||!p.category||!Number.isFinite(Number(p.currentPrice)))return res.status(400).json({error:"Informe platform, externalId, title, productUrl, category e currentPrice."});const {evaluateAndSave}=await import("./services/offer-service.js");res.status(201).json(await evaluateAndSave(p));}));
+app.post("/api/offers/:id/affiliate-link",asyncRoute(async(req,res)=>{const r=await query("SELECT platform,product_url FROM offers WHERE id=$1",[req.params.id]);if(!r.rowCount)return res.status(404).json({error:"Oferta não encontrada."});const result=await createAffiliateLink(r.rows[0].platform,r.rows[0].product_url,{offerId:req.params.id});if(result.affiliateUrl)await query("UPDATE offers SET affiliate_url=$2,updated_at=NOW() WHERE id=$1",[req.params.id,result.affiliateUrl]);res.json(result)}));
+app.get("/api/settings",asyncRoute(async(_req,res)=>res.json(await allSettings())));
+app.put("/api/settings/:key",asyncRoute(async(req,res)=>{const allowed=["category_weights","qualification","publishing","profit_split"];if(!allowed.includes(req.params.key))return res.status(400).json({error:"Configuração não permitida."});const v=req.body?.value;if(!v||typeof v!=="object"||Array.isArray(v))return res.status(400).json({error:"value deve ser um objeto."});if(req.params.key==="category_weights"){const keys=["perfumaria","tenis","camisetas","geral"];const total=keys.reduce((s,k)=>s+Number(v[k]??0),0);if(keys.some(k=>!Number.isFinite(Number(v[k]))||Number(v[k])<0)||total!==100)return res.status(400).json({error:"Os pesos devem ser números não negativos e somar 100%."});}
+if(req.params.key==="qualification"){if(!Number.isFinite(Number(v.minRating))||Number(v.minRating)<0||Number(v.minRating)>5||!Number.isInteger(Number(v.minReviews))||Number(v.minReviews)<0||!Number.isFinite(Number(v.minScore))||Number(v.minScore)<0||Number(v.minScore)>100)return res.status(400).json({error:"Critérios inválidos: nota entre 0 e 5, avaliações inteiras não negativas e score entre 0 e 100."});}
+if(req.params.key==="profit_split"){if(!Number.isFinite(Number(v.owner1))||!Number.isFinite(Number(v.owner2))||Number(v.owner1)<0||Number(v.owner2)<0||Number(v.owner1)+Number(v.owner2)!==100)return res.status(400).json({error:"A divisão de ganhos deve somar 100%."});}
+if(req.params.key==="publishing"&&typeof v.autoPublish!=="boolean")return res.status(400).json({error:"autoPublish deve ser booleano."});
+res.json(await setSetting(req.params.key,v));}));
+app.get("/api/whatsapp/status",(_req,res)=>res.json(whatsappClient.whatsappStatus()));
+app.post("/api/whatsapp/connect",asyncRoute(async(_req,res)=>{const status=await whatsappClient.connectWhatsApp();res.json(status)}));
+app.get("/api/whatsapp/groups",asyncRoute(async(_req,res)=>res.json(await whatsappClient.listWhatsAppGroups())));
+app.post("/api/whatsapp/groups/sync",asyncRoute(async(_req,res)=>{
+  const groups=await whatsappClient.listWhatsAppGroups();
+  let upserted=0;
+  for(const group of groups){
+    const result=await query(
+      `INSERT INTO publication_groups
+        (name,platform,external_group_id,active,verification_status)
+       VALUES($1,'whatsapp',$2,false,'discovered')
+       ON CONFLICT(platform,external_group_id)
+       DO UPDATE SET name=EXCLUDED.name
+       RETURNING id`,
+      [group.name,group.id]
+    );
+    upserted+=result.rowCount;
+  }
+  const saved=await query(
+    `SELECT id,name,platform,external_group_id,active,verification_status,created_at
+     FROM publication_groups WHERE platform='whatsapp' ORDER BY name ASC`
+  );
+  res.json({discovered:groups.length,upserted,groups:saved.rows});
+}));
+app.post("/api/whatsapp/test-message",asyncRoute(async(_req,res)=>{
+  if(whatsappClient.whatsappStatus().status!=="ready"){
+    return res.status(409).json({error:"Conecte o WhatsApp antes de enviar a mensagem de teste."});
+  }
+  const selected=await query(
+    "SELECT id,name,external_group_id FROM publication_groups WHERE platform='whatsapp' AND active=true ORDER BY name ASC LIMIT 1"
+  );
+  if(!selected.rowCount){
+    return res.status(409).json({error:"Nenhum grupo selecionado. Salve de 2 a 5 destinos antes do teste."});
+  }
+  const group=selected.rows[0];
+  const message="🧪 TESTE DO GARIMPO PRO\n\nEsta é uma mensagem de teste da integração com WhatsApp. Nenhuma oferta foi publicada.\n\nSe você está vendo esta mensagem, o envio para grupos está funcionando.";
+  const result=await whatsappClient.sendWhatsAppMessage(group.external_group_id,message);
+  res.json({sent:true,groupName:group.name,messageId:result.id,message:"Mensagem de teste enviada com sucesso."});
+}));
+app.post("/api/whatsapp/disconnect",asyncRoute(async(_req,res)=>res.json(await whatsappClient.disconnectWhatsApp())));
+app.post("/api/whatsapp/auto-send",asyncRoute(async(req,res)=>{
+  if(typeof req.body.enabled!=="boolean")return res.status(400).json({error:"Informe enabled boolean."});
+  if(req.body.enabled&&process.env.WHATSAPP_AUTO_SEND!=='true')return res.status(409).json({error:"Envio automático bloqueado. Configure WHATSAPP_AUTO_SEND=true no .env, reinicie o servidor e confirme a conexão e os grupos."});
+  const selected=await query("SELECT COUNT(*)::int total FROM publication_groups WHERE platform='whatsapp' AND active=true");
+  if(req.body.enabled&&(selected.rows[0].total<2||selected.rows[0].total>5||whatsappClient.whatsappStatus().status!=='ready'))return res.status(409).json({error:"Conecte o WhatsApp e selecione de 2 a 5 grupos antes de habilitar o envio."});
+  const saved=await setSetting("whatsapp_publishing",{enabled:req.body.enabled});
+  res.json(saved.value);
+}));
+app.get("/api/groups",asyncRoute(async(_req,res)=>res.json((await query("SELECT * FROM publication_groups ORDER BY created_at DESC")).rows)));
+app.put("/api/groups/selection",asyncRoute(async(req,res)=>{
+  const selected=req.body?.groupIds;
+  if(!Array.isArray(selected))return res.status(400).json({error:"Envie groupIds como uma lista."});
+  const ids=[...new Set(selected.map(value=>String(value)))];
+  if(ids.length!==selected.length)return res.status(400).json({error:"A seleção contém grupos duplicados."});
+  if(ids.length<2||ids.length>5)return res.status(400).json({error:"Selecione no mínimo 2 e no máximo 5 grupos."});
+  if(ids.some(id=>!id.endsWith('@g.us')))return res.status(400).json({error:"Identificador de grupo WhatsApp inválido."});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const found=await client.query(
+      "SELECT external_group_id FROM publication_groups WHERE platform='whatsapp' AND external_group_id=ANY($1::text[])",
+      [ids]
+    );
+    if(found.rowCount!==ids.length){
+      await client.query("ROLLBACK");
+      return res.status(400).json({error:"Um ou mais grupos não foram encontrados. Atualize a lista de grupos."});
+    }
+    await client.query(
+      `UPDATE publication_groups
+       SET active=(external_group_id=ANY($1::text[])),
+           verification_status=CASE WHEN external_group_id=ANY($1::text[]) THEN 'selected' ELSE verification_status END
+       WHERE platform='whatsapp'`,
+      [ids]
+    );
+    const saved=await client.query(
+      "SELECT id,name,platform,external_group_id,active,verification_status,created_at FROM publication_groups WHERE platform='whatsapp' ORDER BY name ASC"
+    );
+    await client.query("COMMIT");
+    res.json({saved:true,selected:ids.length,groups:saved.rows});
+  }catch(error){
+    await client.query("ROLLBACK");
+    throw error;
+  }finally{client.release();}
+}));
+app.post("/api/groups",asyncRoute(async(req,res)=>{const {name,platform="whatsapp",externalGroupId}=req.body;if(!name||!externalGroupId)return res.status(400).json({error:"Informe nome e identificador/link autorizado do grupo."});const r=await query("INSERT INTO publication_groups(name,platform,external_group_id) VALUES($1,$2,$3) ON CONFLICT(platform,external_group_id) DO UPDATE SET name=EXCLUDED.name RETURNING *",[name,platform,externalGroupId]);res.status(201).json(r.rows[0]);}));
+app.patch("/api/groups/:id",asyncRoute(async(req,res)=>{const r=await query("UPDATE publication_groups SET active=COALESCE($2,active),verification_status=COALESCE($3,verification_status) WHERE id=$1 RETURNING *",[req.params.id,req.body.active??null,req.body.verificationStatus??null]);if(!r.rowCount)return res.status(404).json({error:"Grupo não encontrado."});res.json(r.rows[0]);}));
+app.get("/api/sources",asyncRoute(async(_req,res)=>res.json((await query("SELECT * FROM sources ORDER BY created_at DESC")).rows)));
+app.post("/api/sources",asyncRoute(async(req,res)=>{const {name,sourceType,sourceUrl}=req.body;if(!name||!sourceType||!sourceUrl)return res.status(400).json({error:"Informe name, sourceType e sourceUrl."});if(!["telegram","rss","website","whatsapp","channel"].includes(sourceType))return res.status(400).json({error:"Tipo de fonte inválido."});const r=await query("INSERT INTO sources(name,source_type,source_url) VALUES($1,$2,$3) RETURNING *",[name,sourceType,sourceUrl]);res.status(201).json(r.rows[0]);}));
+app.post("/api/sources/:id/check",asyncRoute(async(req,res)=>{const r=await query("SELECT * FROM sources WHERE id=$1",[req.params.id]);if(!r.rowCount)return res.status(404).json({error:"Fonte não encontrada."});if(r.rows[0].source_type!=="rss")return res.status(409).json({error:"Esta versão só consegue testar feeds RSS. Telegram/WhatsApp exigem credenciais e autorização próprias."});try{const items=await new RssCollector().read(r.rows[0].source_url);await query("UPDATE sources SET last_checked_at=NOW(),last_error=NULL WHERE id=$1",[req.params.id]);res.json({checked:true,itemsFound:items.length,items:items.slice(0,10)});}catch(e){await query("UPDATE sources SET last_checked_at=NOW(),last_error=$2 WHERE id=$1",[req.params.id,e.message]);res.status(502).json({error:e.message});}}));
+app.get("/api/affiliate/accounts",asyncRoute(async(_req,res)=>res.json((await query("SELECT id,owner_label,platform,account_label,status,created_at FROM affiliate_accounts ORDER BY owner_label,platform")).rows)));
+app.post("/api/affiliate/accounts",asyncRoute(async(req,res)=>{const {ownerLabel,platform,accountLabel}=req.body;if(!ownerLabel||!platform||!['shopee','mercado_livre'].includes(platform))return res.status(400).json({error:"Informe ownerLabel e uma plataforma válida."});const r=await query("INSERT INTO affiliate_accounts(owner_label,platform,account_label) VALUES($1,$2,$3) ON CONFLICT(owner_label,platform) DO UPDATE SET account_label=EXCLUDED.account_label RETURNING id,owner_label,platform,account_label,status",[ownerLabel,platform,accountLabel||null]);res.status(201).json(r.rows[0]);}));
+app.get("/api/affiliate/summary",asyncRoute(async(_req,res)=>{const r=await query("SELECT COALESCE(SUM(gross_amount),0)::numeric(12,2) gross,COALESCE(SUM(commission_amount) FILTER(WHERE status='approved'),0)::numeric(12,2) approved_commission,COALESCE(SUM(commission_amount) FILTER(WHERE status IN ('pending','processing')),0)::numeric(12,2) pending_commission,COUNT(*)::int orders FROM affiliate_events");const approved=Number(r.rows[0].approved_commission);res.json({...r.rows[0],split:{owner1:(approved/2).toFixed(2),owner2:(approved/2).toFixed(2),rule:'50/50 sobre comissão aprovada'}})}));
+app.get("/api/affiliate/events",asyncRoute(async(_req,res)=>res.json((await query("SELECT e.*,a.owner_label FROM affiliate_events e LEFT JOIN affiliate_accounts a ON a.id=e.affiliate_account_id ORDER BY imported_at DESC LIMIT 500")).rows)));
+app.get("/api/publications",asyncRoute(async(_req,res)=>res.json((await query("SELECT p.*,o.title,g.name group_name FROM publications p JOIN offers o ON o.id=p.offer_id JOIN publication_groups g ON g.id=p.group_id ORDER BY p.created_at DESC LIMIT 200")).rows)));
+app.post("/api/publications/queue",asyncRoute(async(req,res)=>{
+  const offerId=Number(req.body.offerId);
+  if(!Number.isInteger(offerId)||offerId<=0)return res.status(400).json({error:"Informe um offerId válido."});
+  const result=await enqueueQualifiedOffer(offerId);
+  if(result.reason==="offer_not_found")return res.status(404).json({error:"Oferta não encontrada."});
+  if(result.reason==="not_qualified")return res.status(409).json({error:"Somente ofertas qualificadas podem ser enfileiradas."});
+  if(result.reason==="missing_affiliate_link")return res.status(409).json({error:"Oferta sem link de afiliado válido."});
+  if(result.reason==="invalid_destination_count")return res.status(409).json({error:"Selecione de 2 a 5 grupos ativos.",destinations:result.destinations});
+  res.status(201).json({...result,note:"Enfileirada uma única vez por grupo selecionado."});
+}));
+app.post("/api/shopee/test",asyncRoute(async(_req,res)=>{try{const {testShopeeConnection}=await import("./collectors/shopee/index.js");res.json(await testShopeeConnection());}catch(error){res.status(502).json({connected:false,message:error.message,checkedAt:new Date().toISOString()});}}));
+app.post("/api/scan",asyncRoute(async(_req,res)=>{const result=await runScan();if(result.status==="already_running")return res.status(409).json({error:"Já existe uma varredura em andamento."});res.json(result);}));
+app.post("/api/evaluate",asyncRoute(async(req,res)=>{const q=await getSetting("qualification",{});res.json(scoreDeal(req.body,q));}));
+app.use((err,_req,res,_next)=>{console.error(err);res.status(500).json({error:process.env.NODE_ENV==="production"?"Erro interno do servidor":err.message});});
+const server=app.listen(config.port,()=>console.log(`Garimpo Pro em http://localhost:${config.port}`));
+cron.schedule("*/1 * * * *",async()=>{try{await processWhatsAppQueue()}catch(e){console.error("Fila WhatsApp:",e.message)}});
+if(cron.validate(config.scanCron))cron.schedule(config.scanCron,async()=>{try{console.log("Varredura:",await runScan())}catch(e){console.error("Varredura falhou:",e.message)}});
+async function shutdown(){server.close();await pool.end();process.exit(0)}process.on("SIGINT",shutdown);process.on("SIGTERM",shutdown);
