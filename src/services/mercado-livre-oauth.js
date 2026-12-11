@@ -158,10 +158,11 @@ export async function storeMercadoLivreNotification(req) {
   }
   const payloadString = JSON.stringify(body);
   const requestId = String(req.get("x-request-id") || createHash("sha256").update(payloadString).digest("hex")).slice(0, 200);
-  await query(
+  const inserted = await query(
     `INSERT INTO meli_notifications(request_id, application_id, user_id, topic, resource, sent_at, payload)
      VALUES($1,$2,$3,$4,$5,$6,$7::jsonb)
-     ON CONFLICT(request_id) DO NOTHING`,
+     ON CONFLICT(request_id) DO NOTHING
+     RETURNING request_id`,
     [
       requestId,
       body.application_id == null ? null : String(body.application_id),
@@ -172,5 +173,5 @@ export async function storeMercadoLivreNotification(req) {
       payloadString
     ]
   );
-  return { accepted: true, duplicate: false };
+  return { accepted: true, duplicate: inserted.rowCount === 0 };
 }
