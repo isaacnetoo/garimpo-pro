@@ -1,3 +1,5 @@
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/isaacnetoo/garimpo-pro)
+
 # Garimpo Pro — primeira versão executável
 
 Base do sistema de garimpo, avaliação, espelhamento e distribuição de ofertas. O painel antigo foi preservado e agora é servido pelo backend Express.
