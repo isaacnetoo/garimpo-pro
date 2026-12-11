@@ -9,6 +9,7 @@ import { allSettings, getSetting, setSetting } from "./services/settings-service
 import { createAffiliateLink } from "./services/affiliate-link-service.js";
 import { RssCollector } from "./collectors/feeds/rss.js";
 import { enqueueQualifiedOffer } from "./services/publication-service.js";
+import { createMercadoLivreAuthorizationUrl, completeMercadoLivreAuthorization, storeMercadoLivreNotification } from "./services/mercado-livre-oauth.js";
 
 const app=express();
 const whatsappClient = await import("./publishers/whatsapp/client.js");
@@ -23,7 +24,7 @@ app.use(cors({origin:allowedOrigins?.length?allowedOrigins:false}));
 app.use(express.json({limit:"1mb"}));
 // Basic Auth protects both the dashboard and API in production; /health remains available for uptime checks.
 app.use((req,res,next)=>{
-  if (process.env.NODE_ENV !== "production" || req.path === "/health") return next();
+  if (process.env.NODE_ENV !== "production" || ["/health", "/oauth/mercadolivre/callback", "/webhooks/mercadolivre"].includes(req.path)) return next();
   const header=req.headers.authorization||"";
   if (!header.startsWith("Basic ")) { res.setHeader("WWW-Authenticate",'Basic realm="Garimpo Pro"'); return res.status(401).send("Autenticação necessária."); }
   let credentials=""; try { credentials=Buffer.from(header.slice(6),"base64").toString("utf8"); } catch {}
@@ -151,6 +152,35 @@ app.post("/api/publications/queue",asyncRoute(async(req,res)=>{
   if(result.reason==="invalid_destination_count")return res.status(409).json({error:"Selecione de 2 a 5 grupos ativos.",destinations:result.destinations});
   res.status(201).json({...result,note:"Enfileirada uma única vez por grupo selecionado."});
 }));
+
+// Mercado Livre OAuth: start is protected by the admin Basic Auth; callback is public and state-validated.
+app.get("/api/mercadolivre/oauth/start",asyncRoute(async(_req,res)=>{
+  const authorizationUrl=await createMercadoLivreAuthorizationUrl();
+  res.redirect(302,authorizationUrl);
+}));
+app.get("/oauth/mercadolivre/callback",asyncRoute(async(req,res)=>{
+  try {
+    const result=await completeMercadoLivreAuthorization({
+      code:req.query.code,
+      state:req.query.state,
+      error:req.query.error,
+      errorDescription:req.query.error_description
+    });
+    res.status(200).type("html").send(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mercado Livre conectado</title><body style="font:16px system-ui;max-width:620px;margin:12vh auto;padding:24px;color:#20223a"><h1>Mercado Livre conectado</h1><p>Autorização concluída e tokens armazenados com segurança no banco do Garimpo Pro.</p><p>Conta autorizada: ${String(result.userId).replace(/[^0-9]/g,"")}</p><p>Você pode fechar esta aba e voltar ao painel.</p></body></html>`);
+  } catch(error) {
+    res.status(error.status || 400).type("html").send(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Falha na autorização</title><body style="font:16px system-ui;max-width:620px;margin:12vh auto;padding:24px;color:#20223a"><h1>Não foi possível conectar</h1><p>${String(error.message || "Falha OAuth").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]))}</p><p>Volte ao painel e inicie a autorização novamente.</p></body></html>`);
+  }
+}));
+app.get("/webhooks/mercadolivre",(_req,res)=>res.status(200).type("text").send("Garimpo Pro Mercado Livre webhook ativo."));
+app.post("/webhooks/mercadolivre",asyncRoute(async(req,res)=>{
+  try {
+    const result=await storeMercadoLivreNotification(req);
+    res.status(200).json(result);
+  } catch(error) {
+    res.status(error.status || 500).json({accepted:false,error:error.status ? error.message : "Falha ao registrar notificação."});
+  }
+}));
+
 app.post("/api/shopee/test",asyncRoute(async(_req,res)=>{try{const {testShopeeConnection}=await import("./collectors/shopee/index.js");res.json(await testShopeeConnection());}catch(error){res.status(502).json({connected:false,message:error.message,checkedAt:new Date().toISOString()});}}));
 app.post("/api/scan",asyncRoute(async(_req,res)=>{const result=await runScan();if(result.status==="already_running")return res.status(409).json({error:"Já existe uma varredura em andamento."});res.json(result);}));
 app.post("/api/evaluate",asyncRoute(async(req,res)=>{const q=await getSetting("qualification",{});res.json(scoreDeal(req.body,q));}));
