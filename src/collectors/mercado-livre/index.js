@@ -1,4 +1,5 @@
 import { BaseCollector } from "../base.js";
+import { getValidMercadoLivreAccessToken } from "../../services/mercado-livre-oauth.js";
 
 const API = "https://api.mercadolibre.com";
 const SITE = "MLB";
@@ -25,7 +26,8 @@ export class MercadoLivreCollector extends BaseCollector {
     if (wait) await sleep(wait);
     this.lastRequestAt = Date.now();
     const headers = { Accept: "application/json", "User-Agent": "GarimpoPro/1.0" };
-    if (this.accessToken) headers.Authorization = `Bearer ${this.accessToken}`;
+    const accessToken = this.accessToken || await getValidMercadoLivreAccessToken();
+    if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
     const response = await this.fetch(`${API}${path}`, { headers, signal: AbortSignal.timeout(20000) });
     if (!response.ok) {
       const body = await response.text().catch(() => "");
