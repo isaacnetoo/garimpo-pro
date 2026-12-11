@@ -29,6 +29,12 @@ services:
         value: https://open-api.affiliate.shopee.com.br/graphql
       - key: MELI_ENABLED
         value: "false"
+      - key: MELI_CLIENT_ID
+        sync: false
+      - key: MELI_CLIENT_SECRET
+        sync: false
+      - key: MELI_REDIRECT_URI
+        sync: false
       - key: WHATSAPP_ENABLED
         value: "false"
       - key: WHATSAPP_AUTO_SEND
