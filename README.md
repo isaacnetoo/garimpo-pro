@@ -175,3 +175,33 @@ Documentação oficial consultada: [Busca de itens](https://developers.mercadoli
 - O painel não desconecta integrações ao fechar o navegador. Reconexões ainda podem ser necessárias se a conta revogar o acesso, se o provedor invalidar a sessão, se as credenciais forem rotacionadas ou se o armazenamento for perdido.
 
 **Importante:** o Render Free usa filesystem efêmero e não oferece Persistent Disk. Não prometa permanência do WhatsApp no plano gratuito. O custo da hospedagem e do armazenamento deve ser confirmado no painel Render antes de qualquer upgrade.
+
+## Instalação local no macOS (VS Code)
+
+1. Baixe o ZIP desta versão e extraia a pasta `garimpo-pro`.
+2. Abra essa pasta no VS Code: **File → Open Folder**.
+3. No terminal integrado, rode:
+
+```bash
+cp .env.example .env
+docker compose up -d
+npm install
+npm run db:init
+npm run dev
+```
+
+4. Abra `http://localhost:3000`.
+
+### Credenciais e sessões locais
+
+- Edite apenas o arquivo `.env` local com as credenciais oficiais da Shopee e do Mercado Livre. O arquivo já é ignorado pelo Git e não acompanha o ZIP.
+- Shopee: App ID e App Secret ficam no `.env`; o painel não pede login interativo a cada abertura.
+- Mercado Livre: depois de concluir o OAuth, os tokens ficam no PostgreSQL do Docker. Não apague o volume `garimpo_pgdata` e não use `docker compose down -v`, pois isso apaga o banco local.
+- WhatsApp: o QR é necessário na primeira autenticação. A sessão LocalAuth fica em `~/.garimpo-pro/whatsapp-session` e o servidor tenta restaurá-la ao iniciar. Não apague essa pasta. Uma revogação pelo WhatsApp ou perda da sessão ainda pode exigir novo QR.
+- Para encerrar o servidor, use `Ctrl+C`. O banco pode continuar rodando no Docker; para pará-lo, use `docker compose stop`.
+
+**Nota sobre o Mercado Livre:** para o OAuth funcionar com o painel local, o `MELI_REDIRECT_URI` precisa apontar para uma URL HTTPS acessível pelo Mercado Livre e exatamente igual à URL cadastrada no DevCenter. `localhost` sozinho não é suficiente para receber o callback externo. A URL HTTPS será configurada separadamente antes da primeira autorização local.
+
+### Segurança
+
+Nunca envie o arquivo `.env`, a pasta `~/.garimpo-pro/whatsapp-session` ou o volume do PostgreSQL para terceiros. Não publique o painel local diretamente na internet sem autenticação e proteção adequadas.
