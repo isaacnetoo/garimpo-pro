@@ -127,3 +127,21 @@ footer span{float:right}
  .publication-groups-head{align-items:flex-start;flex-direction:column}.heading .primary{width:100%}
 }
 @media(max-width:390px){.kpis{grid-template-columns:1fr}.notice{padding:14px}.setting{align-items:flex-start;flex-direction:column}.setting input,.setting select{width:100%}}
+
+.offers-panel{margin-top:18px}
+.offers-list{display:grid;gap:10px}
+.offer-row{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:16px 17px;border:1px solid #ececf3;border-radius:14px;background:#fff;transition:border-color .2s,box-shadow .2s}
+.offer-row:hover{border-color:#d8d0ff;box-shadow:0 8px 22px rgba(34,30,80,.05)}
+.offer-main{display:flex;flex-direction:column;gap:7px;min-width:0;flex:1}
+.offer-title{color:#262840;font:800 13px Manrope;text-decoration:none;line-height:1.45;overflow-wrap:anywhere}
+a.offer-title:hover{color:#7052e8;text-decoration:underline}
+.offer-meta{font-size:10px;color:#888da0;line-height:1.5}
+.offer-reason{font-size:10px;color:#777b8e;line-height:1.5}
+.offer-side{display:flex;flex-direction:column;align-items:flex-end;gap:6px;min-width:150px}
+.offer-side>strong{font:800 15px Manrope;color:#202139}
+.offer-score{font-size:9px;color:#888da0}
+.offer-status,.offer-affiliate{font-size:9px;font-weight:800;border-radius:7px;padding:5px 8px;background:#f1edff;color:#6649d7}
+.offer-status.qualified,.offer-affiliate.ready{background:#e9f8f1;color:#16805d}
+.offer-status.rejected{background:#fff0f1;color:#bd4b61}
+.offer-affiliate{background:#fff5e9;color:#a06a26;font-weight:600}
+@media(max-width:640px){.offer-row{align-items:flex-start;flex-direction:column}.offer-side{width:100%;min-width:0;align-items:flex-start;display:grid;grid-template-columns:1fr 1fr}.offer-side>strong{grid-column:1/-1}.offer-main{width:100%}}
