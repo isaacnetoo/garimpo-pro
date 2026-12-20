@@ -165,3 +165,13 @@ Em produção, proteja esses endpoints com autenticação e TLS. A autenticaçã
 - Shopee permanece desativada até a liberação da Open API e credenciais. A geração de links de afiliado também permanece pendente de confirmação do mecanismo oficial da conta; não publicamos anúncios sem link afiliado válido.
 
 Documentação oficial consultada: [Busca de itens](https://developers.mercadolivre.com.br/pt_br/servicos-gerenciamento-de-contatos/itens-e-buscas) e [Opiniões de produtos](https://developers.mercadolivre.com.br/pt_br/opinioes-sobre-um-produto).
+
+
+## Permanência das integrações (Render)
+
+- **Shopee Afiliados:** o App ID e o Secret ficam nas Environment Variables do Render. Não há QR nem sessão interativa; os dados continuam disponíveis após deploy enquanto as variáveis permanecerem configuradas.
+- **Mercado Livre:** Access Token e Refresh Token são armazenados em PostgreSQL e renovados pelo backend. A permanência depende da permanência do banco. Bancos gratuitos do Render expiram 30 dias após a criação; para uso contínuo, migre o PostgreSQL para um plano pago antes da expiração.
+- **WhatsApp:** o servidor tenta restaurar automaticamente a sessão LocalAuth na inicialização, sem pedir QR em cada entrada no painel. Em Render, isso só sobrevive a spin-down, reinício e deploy se a pasta `WHATSAPP_SESSION_PATH` estiver em um disco persistente. O caminho configurado no Blueprint é `/var/data/whatsapp-session`; anexe um Persistent Disk ao serviço com mount path `/var/data`. Discos persistentes exigem um serviço pago no Render. Depois de anexar o disco, faça uma conexão QR uma última vez para gravar a sessão nesse armazenamento.
+- O painel não desconecta integrações ao fechar o navegador. Reconexões ainda podem ser necessárias se a conta revogar o acesso, se o provedor invalidar a sessão, se as credenciais forem rotacionadas ou se o armazenamento for perdido.
+
+**Importante:** o Render Free usa filesystem efêmero e não oferece Persistent Disk. Não prometa permanência do WhatsApp no plano gratuito. O custo da hospedagem e do armazenamento deve ser confirmado no painel Render antes de qualquer upgrade.
