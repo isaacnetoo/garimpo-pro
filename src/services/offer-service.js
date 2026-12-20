@@ -38,7 +38,14 @@ export async function evaluateAndSave(product) {
   const normalized = { ...product, currentPrice, averagePrice90d };
   const reputation = validateReputation(normalized, settings);
   const evaluation = scoreDeal(normalized, settings);
-  const status = reputation.eligible && evaluation.eligible ? "qualified" : "rejected";
+  let status = "rejected";
+  if (reputation.eligible && evaluation.eligible) {
+    status = "qualified";
+  } else if (!reputation.eligible && /indisponível/i.test(reputation.reason || "")) {
+    status = "pending_data";
+  } else if (reputation.eligible && /histórico real de preços dos últimos 90 dias ainda indisponível/i.test(evaluation.reason || "")) {
+    status = "monitoring";
+  }
   const reason = !reputation.eligible ? reputation.reason : (!evaluation.eligible ? evaluation.reason : null);
 
   const result = await query(
