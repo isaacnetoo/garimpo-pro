@@ -40,6 +40,7 @@ export async function runScan() {
   let logId = null;
   let found = 0, qualified = 0, rejected = 0;
   const errors = [];
+  const sourceDiagnostics = [];
   const enabledPlatforms = [
     ["shopee", config.platforms.shopee.enabled],
     ["mercado_livre", config.platforms.mercadoLivre.enabled]
@@ -60,6 +61,7 @@ export async function runScan() {
         if (!limit) continue;
         try {
           const products = await collectors[platform].search({ category, limit });
+          if (collectors[platform].lastDiagnostics) sourceDiagnostics.push(collectors[platform].lastDiagnostics);
           found += products.length;
           for (const product of products) {
             const result = await evaluateAndSave(product);
@@ -85,9 +87,9 @@ export async function runScan() {
       : "completed";
     await query(
       "UPDATE scan_logs SET finished_at=NOW(),status=$2,products_found=$3,products_qualified=$4,products_rejected=$5,details=$6 WHERE id=$1",
-      [logId, status, found, qualified, rejected, JSON.stringify({ errors, quotas })]
+      [logId, status, found, qualified, rejected, JSON.stringify({ errors, quotas, sourceDiagnostics })]
     );
-    return { scanId: logId, status, found, qualified, rejected, errors, quotas, enabledPlatforms, durationMs: Date.now() - started };
+    return { scanId: logId, status, found, qualified, rejected, errors, quotas, enabledPlatforms, sourceDiagnostics, durationMs: Date.now() - started };
   } catch (error) {
     if (logId !== null) {
       await query(
