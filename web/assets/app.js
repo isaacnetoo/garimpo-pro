@@ -23,6 +23,7 @@ function go(id) {
   $('#crumb').textContent = titles[id] || id;
   $('#sidebar').classList.remove('open');
   if (id === 'publishing') loadPublicationGroups();
+  if (id === 'deals') loadDeals();
 }
 
 $$('[data-page]').forEach(x => x.onclick = () => go(x.dataset.page));
@@ -552,6 +553,75 @@ loadPublicationGroups();
 // ======================================
 // EXECUÇÃO MANUAL DA VARREDURA
 // ======================================
+function moneyBRL(value) {
+  const amount = Number(value);
+  return Number.isFinite(amount)
+    ? amount.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
+    : "Preço indisponível";
+}
+
+async function loadDeals() {
+  const list = $("#offers-list");
+  if (!list) return;
+  list.innerHTML = '<div class="empty"><h3>Carregando produtos...</h3></div>';
+  try {
+    const [offers, publications] = await Promise.all([
+      api("/api/offers?status=all&limit=100"),
+      api("/api/publications")
+    ]);
+    const safeOffers = Array.isArray(offers) ? offers : [];
+    const qualified = safeOffers.filter(x => x.status === "qualified").length;
+    const rejected = safeOffers.filter(x => x.status === "rejected").length;
+    const published = Array.isArray(publications)
+      ? publications.filter(x => x.status === "published").length
+      : 0;
+    if ($("#offers-analyzed")) $("#offers-analyzed").textContent = String(safeOffers.length);
+    if ($("#offers-approved")) $("#offers-approved").textContent = String(qualified);
+    if ($("#offers-rejected")) $("#offers-rejected").textContent = String(rejected);
+    if ($("#offers-published")) $("#offers-published").textContent = String(published);
+
+    if (!safeOffers.length) {
+      list.innerHTML = '<div class="empty"><h3>Nenhum produto coletado ainda</h3><p>Execute uma varredura. Quando as fontes retornarem produtos, eles aparecerão aqui com preço e diagnóstico.</p></div>';
+      return;
+    }
+
+    list.innerHTML = safeOffers.map(offer => {
+      const status = offer.status === "qualified" ? "Aprovada" : offer.status === "rejected" ? "Rejeitada" : offer.status;
+      const statusClass = offer.status === "qualified" ? "qualified" : "rejected";
+      const productUrl = /^https:\/\//i.test(String(offer.product_url || "")) ? offer.product_url : "";
+      const title = escapeHtml(offer.title || "Produto sem título");
+      const link = productUrl
+        ? `<a class="offer-title" href="${escapeHtml(productUrl)}" target="_blank" rel="noopener noreferrer">${title}</a>`
+        : `<strong class="offer-title">${title}</strong>`;
+      const rating = offer.rating == null ? "Nota indisponível" : `Nota ${Number(offer.rating).toFixed(1)} ★`;
+      const reviews = offer.review_count == null ? "avaliações indisponíveis" : `${Number(offer.review_count).toLocaleString("pt-BR")} avaliações`;
+      const reason = escapeHtml(offer.rejection_reason || (offer.status === "qualified" ? "Passou pelos critérios de qualificação." : "Não atingiu todos os critérios."));
+      const affiliate = offer.affiliate_url
+        ? '<span class="offer-affiliate ready">Link afiliado disponível</span>'
+        : '<span class="offer-affiliate">Link afiliado pendente</span>';
+      return `
+        <article class="offer-row">
+          <div class="offer-main">
+            ${link}
+            <span class="offer-meta">${escapeHtml(offer.platform || "fonte")} · ${escapeHtml(offer.category || "geral")} · ${rating} · ${reviews}</span>
+            <span class="offer-reason">${reason}</span>
+          </div>
+          <div class="offer-side">
+            <strong>${moneyBRL(offer.current_price)}</strong>
+            <span class="offer-score">Score ${Number(offer.score || 0)}/100</span>
+            <span class="offer-status ${statusClass}">${status}</span>
+            ${affiliate}
+          </div>
+        </article>
+      `;
+    }).join("");
+  } catch (error) {
+    list.innerHTML = `<div class="empty"><h3>Não foi possível carregar as ofertas</h3><p>${escapeHtml(error.message)}</p></div>`;
+  }
+}
+
+$("#refresh-offers")?.addEventListener("click", loadDeals);
+
 async function runManualScan() {
   const button = $('#run-scan-button');
   const result = $('#scan-result');
@@ -571,13 +641,16 @@ async function runManualScan() {
     const status = statusLabels[data.status] || data.status || 'finalizada';
     const summary = `Varredura ${status}. Encontradas: ${data.found ?? 0}; qualificadas: ${data.qualified ?? 0}; rejeitadas: ${data.rejected ?? 0}.`;
     const errorDetails = Array.isArray(data.errors) && data.errors.length
-      ? `\n\nDiagnóstico das fontes:\n${data.errors.map(item => `• ${item.platform || item.stage || 'Fonte'}${item.category ? ` / ${item.category}` : ''}: ${item.message}`).join('\n')}`
+      ? `\n\nFalhas das fontes:\n${data.errors.map(item => `• ${item.platform || item.stage || 'Fonte'}${item.category ? ` / ${item.category}` : ''}: ${item.message}`).join('\n')}`
+      : '';
+    const sourceDetails = Array.isArray(data.sourceDiagnostics) && data.sourceDiagnostics.length
+      ? `\n\nModo de coleta:\n${data.sourceDiagnostics.map(item => `• ${item.category}: ${item.mode === 'catalog_fallback' ? 'catálogo (alternativa ao 403)' : item.mode}; produtos verificados: ${item.catalogProductsChecked ?? 0}; anúncios encontrados: ${item.productsReturned ?? 0}${item.warnings?.length ? ` — ${item.warnings.join('; ')}` : ''}`).join('\n')}`
       : '';
     const nextStep = data.status === 'blocked_pending_integrations' && !(data.found ?? 0)
       ? '\n\nVerifique se MELI_ENABLED=true está definido no arquivo .env e reinicie o servidor. A Shopee permanece desativada até a liberação da Open API.'
       : '';
     if (result) {
-      result.textContent = summary + errorDetails + nextStep;
+      result.textContent = summary + errorDetails + sourceDetails + nextStep;
       result.style.whiteSpace = 'pre-line';
       result.style.color = data.status === 'completed' ? '#176b45' : '#8a5700';
     }
