@@ -10,6 +10,7 @@ import { createAffiliateLink } from "./services/affiliate-link-service.js";
 import { RssCollector } from "./collectors/feeds/rss.js";
 import { enqueueQualifiedOffer } from "./services/publication-service.js";
 import { createMercadoLivreAuthorizationUrl, completeMercadoLivreAuthorization, storeMercadoLivreNotification } from "./services/mercado-livre-oauth.js";
+import { getValidMercadoLivreAccessToken } from "./services/mercado-livre-oauth.js";
 
 const app=express();
 const whatsappClient = await import("./publishers/whatsapp/client.js");
@@ -154,6 +155,57 @@ app.post("/api/publications/queue",asyncRoute(async(req,res)=>{
 }));
 
 // Mercado Livre OAuth: start is protected by the admin Basic Auth; callback is public and state-validated.
+app.get("/api/mercadolivre/diagnostics",asyncRoute(async(_req,res)=>{
+  const appId=String(process.env.MELI_CLIENT_ID || process.env.MELI_APP_ID || "").trim();
+  const token=await getValidMercadoLivreAccessToken();
+  if(!token)return res.status(409).json({ok:false,message:"Não há token Mercado Livre armazenado. Autorize a conta pelo fluxo OAuth."});
+  const headers={Authorization:`Bearer ${token}`,Accept:"application/json"};
+  async function inspect(path){
+    try{
+      const response=await fetch(`https://api.mercadolibre.com${path}`,{headers,signal:AbortSignal.timeout(15000)});
+      const raw=await response.text();
+      let body={};try{body=raw?JSON.parse(raw):{}}catch{body={raw:raw.slice(0,300)}}
+      return {status:response.status,ok:response.ok,body};
+    }catch(error){return {status:0,ok:false,body:{message:error.message}}}
+  }
+  const me=await inspect("/users/me");
+  const app=appId?await inspect(`/applications/${encodeURIComponent(appId)}`):{status:0,ok:false,body:{message:"MELI_CLIENT_ID não configurado"}};
+  let userApps={status:0,ok:false,body:{message:"Não foi possível consultar sem user ID."}};
+  const userId=me.body?.id;
+  if(me.ok && userId) userApps=await inspect(`/users/${encodeURIComponent(userId)}/applications`);
+  const search=await inspect("/sites/MLB/search?q=perfume&limit=1");
+  const appList=Array.isArray(userApps.body)?userApps.body:[];
+  const ownAuthorization=appList.find(item=>String(item.app_id)===appId) || null;
+  const appScopes=Array.isArray(app.body?.scopes)?app.body.scopes:[];
+  const authorizationScopes=Array.isArray(ownAuthorization?.scopes)?ownAuthorization.scopes:[];
+  const hasMercadoPagoScopes=[...appScopes,...authorizationScopes].some(scope=>String(scope).startsWith("urn:mp:"));
+  res.json({
+    checkedAt:new Date().toISOString(),
+    summary:{
+      tokenValid:me.ok,
+      userId:me.ok?me.body.id:null,
+      appId,
+      applicationReadable:app.ok,
+      applicationActive:typeof app.body?.active==="boolean"?app.body.active:null,
+      authorizationFound:Boolean(ownAuthorization),
+      authorizationScopes,
+      applicationScopes:appScopes,
+      hasMercadoPagoScopes,
+      publicSearchAllowed:search.ok
+    },
+    checks:{
+      currentUser:{status:me.status,ok:me.ok,body:me.ok?{id:me.body.id,nickname:me.body.nickname,site_id:me.body.site_id,user_type:me.body.user_type}:me.body},
+      application:{status:app.status,ok:app.ok,body:app.body},
+      userApplicationAuthorization:{status:userApps.status,ok:userApps.ok,matched:ownAuthorization},
+      productSearch:{status:search.status,ok:search.ok,body:search.ok?{paging:search.body.paging,resultsCount:Array.isArray(search.body.results)?search.body.results.length:0,sampleTitle:search.body.results?.[0]?.title||null}:search.body}
+    },
+    guidance:{
+      hasMercadoPagoScopes:hasMercadoPagoScopes?"A aplicação/token ainda apresenta scopes do Mercado Pago (urn:mp:...). A documentação exige separar as aplicações por unidade de negócio.":"Nenhum scope urn:mp foi encontrado nos dados retornados, ou a API não expôs essa informação.",
+      search:search.ok?"A busca pública respondeu.":"O token está autenticado, mas a busca pública ainda recebe uma negativa. Use status, corpo e dados de aplicação para revisar permissões, IP allowlist, status e vínculo do token."
+    }
+  });
+}));
+
 app.get("/api/mercadolivre/oauth/start",asyncRoute(async(_req,res)=>{
   const authorizationUrl=await createMercadoLivreAuthorizationUrl();
   res.redirect(302,authorizationUrl);
