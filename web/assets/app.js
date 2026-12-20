@@ -387,6 +387,61 @@ async function connectWhatsApp() {
 // Botão para iniciar conexão
 $('#whatsapp-connect')?.addEventListener('click', connectWhatsApp);
 
+async function testShopeeConnection() {
+  const button = $("#test-shopee");
+  const result = $("#shopee-result");
+  const pill = $("#shopee-status-pill");
+  if (button) { button.disabled = true; button.textContent = "Testando..."; }
+  if (result) result.textContent = "Consultando a Shopee Open API...";
+  try {
+    const data = await api("/api/shopee/test", { method: "POST" });
+    if (pill) { pill.textContent = "Conectada"; pill.className = "status-pill"; }
+    if (result) result.textContent = `Autenticação aceita · operação ${data.operation || "productOfferV2"} · produtos retornados: ${data.productsReturned ?? 0} · ${data.sampleProduct || "sem produto de exemplo"}`;
+    banner("Shopee Open API respondeu corretamente. A qualificação continua sujeita às regras de nota, avaliações e histórico de preços.", true);
+  } catch (error) {
+    if (pill) { pill.textContent = "Falha no teste"; pill.className = "status-pill"; }
+    if (result) result.textContent = error.message;
+  } finally {
+    if (button) { button.disabled = false; button.textContent = "Testar conexão Shopee"; }
+  }
+}
+$("#test-shopee")?.addEventListener("click", testShopeeConnection);
+
+$("#connect-meli")?.addEventListener("click", () => {
+  window.location.assign("/api/mercadolivre/oauth/start");
+});
+
+async function testMercadoLivreConnection() {
+  const button = $("#test-meli");
+  const result = $("#meli-result");
+  const pill = $("#meli-status-pill");
+  if (button) { button.disabled = true; button.textContent = "Diagnosticando..."; }
+  if (result) result.textContent = "Verificando token, aplicação, catálogo e busca de anúncios...";
+  try {
+    const data = await api("/api/mercadolivre/diagnostics");
+    const x = data.summary || {};
+    const parts = [
+      `OAuth ${x.tokenValid ? "válido" : "inválido"}`,
+      `catálogo ${x.catalogSearchAllowed ? "HTTP 200" : "indisponível"}`,
+      `busca tradicional ${x.publicSearchAllowed ? "HTTP 200" : "bloqueada"}`,
+      `produtos de catálogo: ${x.catalogProductsReturned ?? 0}`,
+      `anúncios vencedores: ${x.catalogHasBuyBoxWinner ? "encontrados" : "não encontrados nesta amostra"}`
+    ];
+    if (pill) {
+      pill.textContent = x.tokenValid ? (x.publicSearchAllowed ? "Conectado" : "OAuth válido · busca restrita") : "Não conectado";
+      pill.className = x.tokenValid ? "status-pill" : "status-pill";
+    }
+    if (result) result.textContent = parts.join(" · ");
+  } catch (error) {
+    if (result) result.textContent = error.message;
+  } finally {
+    if (button) { button.disabled = false; button.textContent = "Diagnosticar API"; }
+  }
+}
+$("#test-meli")?.addEventListener("click", testMercadoLivreConnection);
+
+
+
 // Botão para atualizar manualmente
 $('#whatsapp-refresh')?.addEventListener(
   'click',
