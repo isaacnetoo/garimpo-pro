@@ -627,6 +627,8 @@ async function loadDeals() {
     const safeOffers = Array.isArray(offers) ? offers : [];
     const qualified = safeOffers.filter(x => x.status === "qualified").length;
     const rejected = safeOffers.filter(x => x.status === "rejected").length;
+    const pendingData = safeOffers.filter(x => x.status === "pending_data").length;
+    const monitoring = safeOffers.filter(x => x.status === "monitoring").length;
     const published = Array.isArray(publications)
       ? publications.filter(x => x.status === "published").length
       : 0;
@@ -634,6 +636,8 @@ async function loadDeals() {
     if ($("#offers-approved")) $("#offers-approved").textContent = String(qualified);
     if ($("#offers-rejected")) $("#offers-rejected").textContent = String(rejected);
     if ($("#offers-published")) $("#offers-published").textContent = String(published);
+    const analyzedNote = $("#offers-analyzed")?.parentElement?.querySelector("em");
+    if (analyzedNote) analyzedNote.textContent = String(monitoring) + " em monitoramento · " + String(pendingData) + " aguardando dados";
 
     if (!safeOffers.length) {
       list.innerHTML = '<div class="empty"><h3>Nenhum produto coletado ainda</h3><p>Execute uma varredura. Quando as fontes retornarem produtos, eles aparecerão aqui com preço e diagnóstico.</p></div>';
@@ -641,8 +645,9 @@ async function loadDeals() {
     }
 
     list.innerHTML = safeOffers.map(offer => {
-      const status = offer.status === "qualified" ? "Aprovada" : offer.status === "rejected" ? "Rejeitada" : offer.status;
-      const statusClass = offer.status === "qualified" ? "qualified" : "rejected";
+      const statusLabels = { qualified: "Aprovada", rejected: "Rejeitada", monitoring: "Em monitoramento", pending_data: "Aguardando dados" };
+      const status = statusLabels[offer.status] || offer.status;
+      const statusClass = offer.status === "qualified" ? "qualified" : offer.status === "rejected" ? "rejected" : "monitoring";
       const productUrl = /^https:\/\//i.test(String(offer.product_url || "")) ? offer.product_url : "";
       const title = escapeHtml(offer.title || "Produto sem título");
       const link = productUrl
