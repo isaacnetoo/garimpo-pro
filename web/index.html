@@ -387,36 +387,41 @@
 
                 <article>
                     <small>Ofertas analisadas</small>
-                    <b>—</b>
+                    <b id="offers-analyzed">—</b>
                     <em>Aguardando coletores</em>
                 </article>
 
                 <article>
                     <small>Aprovadas</small>
-                    <b>—</b>
+                    <b id="offers-approved">—</b>
                     <em>Score mínimo 75</em>
                 </article>
 
                 <article>
                     <small>Rejeitadas</small>
-                    <b>—</b>
+                    <b id="offers-rejected">—</b>
                     <em>Filtros eliminatórios</em>
                 </article>
 
                 <article>
                     <small>Publicadas</small>
-                    <b>—</b>
+                    <b id="offers-published">—</b>
                     <em>Distribuição centralizada</em>
                 </article>
 
             </div>
 
-            <article class="panel empty large">
-                <h3>Motor de garimpo</h3>
-
-                <p>
-                    Shopee, Mercado Livre e fontes externas alimentarão o mesmo motor de avaliação.
-                </p>
+            <article class="panel offers-panel">
+                <div class="panelhead">
+                    <div>
+                        <h3>Produtos encontrados</h3>
+                        <small>Resultados reais coletados pelas integrações, com o motivo da avaliação.</small>
+                    </div>
+                    <button class="outline" id="refresh-offers" type="button">↻ Atualizar lista</button>
+                </div>
+                <div id="offers-list" class="offers-list">
+                    <div class="empty"><h3>Aguardando primeira coleta</h3><p>Execute uma varredura para preencher esta lista com produtos reais.</p></div>
+                </div>
             </article>
 
         </section>
