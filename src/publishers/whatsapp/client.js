@@ -52,6 +52,23 @@ export function whatsappStatus() {
   };
 }
 
+export async function restoreSavedWhatsAppSession() {
+  const candidates = [
+    configuredAbsolutePath,
+    resolve(process.cwd(), ".wwebjs_auth"),
+    stableSessionPath
+  ];
+  for (const candidate of [...new Set(candidates)]) {
+    if (await pathHasSession(candidate)) {
+      WHATSAPP_SESSION_PATH = candidate;
+      console.log(`[WhatsApp] Sessão salva encontrada; restaurando de ${candidate}`);
+      return connectWhatsApp();
+    }
+  }
+  console.log("[WhatsApp] Nenhuma sessão salva encontrada. O QR será solicitado apenas na primeira conexão.");
+  return { ...whatsappStatus(), sessionFound: false };
+}
+
 export async function connectWhatsApp() {
   if (state.status === 'ready') return whatsappStatus();
   if (startPromise) return startPromise;
