@@ -44,6 +44,8 @@ export class MercadoLivreCollector extends BaseCollector {
 
   async search({ category, limit = 20 }) {
     if (!CATEGORY_TERMS[category]) throw new Error(`Categoria não reconhecida: ${category}`);
+    // Capture the persisted OAuth token so review enrichment also runs when the token came from PostgreSQL.
+    this.accessToken = this.accessToken || await getValidMercadoLivreAccessToken() || "";
     const safeLimit = Math.min(Math.max(Number(limit) || 20, 1), 50);
     const terms = CATEGORY_TERMS[category];
     const perTerm = Math.max(1, Math.ceil(safeLimit / terms.length));
