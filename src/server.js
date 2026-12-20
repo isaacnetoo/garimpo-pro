@@ -173,6 +173,12 @@ app.get("/api/mercadolivre/diagnostics",asyncRoute(async(_req,res)=>{
   const userId=me.body?.id;
   if(me.ok && userId) userApps=await inspect(`/users/${encodeURIComponent(userId)}/applications`);
   const search=await inspect("/sites/MLB/search?q=perfume&limit=1");
+  const catalogSearch=await inspect("/products/search?status=active&site_id=MLB&q=perfume&limit=3");
+  const catalogProductId=catalogSearch.body?.results?.[0]?.id || null;
+  const catalogDetail=catalogProductId ? await inspect(`/products/${encodeURIComponent(catalogProductId)}`) : {status:0,ok:false,body:{message:"Nenhum produto de catálogo retornado."}};
+  const winnerItemId=catalogDetail.body?.buy_box_winner?.item_id || null;
+  const winnerItem=winnerItemId ? await inspect(`/items/${encodeURIComponent(winnerItemId)}`) : {status:0,ok:false,body:{message:"Produto sem buy_box_winner disponível."}};
+  const reviews=winnerItemId ? await inspect(`/reviews/item/${encodeURIComponent(winnerItemId)}?limit=1&offset=0`) : {status:0,ok:false,body:{message:"Sem item para consultar avaliações."}};
   const appList=Array.isArray(userApps.body)?userApps.body:[];
   const ownAuthorization=appList.find(item=>String(item.app_id)===appId) || null;
   const appScopes=Array.isArray(app.body?.scopes)?app.body.scopes:[];
@@ -190,13 +196,25 @@ app.get("/api/mercadolivre/diagnostics",asyncRoute(async(_req,res)=>{
       authorizationScopes,
       applicationScopes:appScopes,
       hasMercadoPagoScopes,
-      publicSearchAllowed:search.ok
+      publicSearchAllowed:search.ok,
+      catalogSearchAllowed:catalogSearch.ok,
+      catalogProductsReturned:Array.isArray(catalogSearch.body?.results)?catalogSearch.body.results.length:0,
+      catalogDetailAllowed:catalogDetail.ok,
+      catalogHasBuyBoxWinner:Boolean(winnerItemId),
+      winnerItemAllowed:winnerItem.ok,
+      reviewsAllowed:reviews.ok,
+      intendedUse:app.body?.usage_profile?.intended_use || null,
+      certificationStatus:app.body?.certification_status || null
     },
     checks:{
       currentUser:{status:me.status,ok:me.ok,body:me.ok?{id:me.body.id,nickname:me.body.nickname,site_id:me.body.site_id,user_type:me.body.user_type}:me.body},
       application:{status:app.status,ok:app.ok,body:app.body},
       userApplicationAuthorization:{status:userApps.status,ok:userApps.ok,matched:ownAuthorization},
-      productSearch:{status:search.status,ok:search.ok,body:search.ok?{paging:search.body.paging,resultsCount:Array.isArray(search.body.results)?search.body.results.length:0,sampleTitle:search.body.results?.[0]?.title||null}:search.body}
+      productSearch:{status:search.status,ok:search.ok,body:search.ok?{paging:search.body.paging,resultsCount:Array.isArray(search.body.results)?search.body.results.length:0,sampleTitle:search.body.results?.[0]?.title||null}:search.body},
+      catalogSearch:{status:catalogSearch.status,ok:catalogSearch.ok,body:catalogSearch.ok?{paging:catalogSearch.body.paging,resultsCount:Array.isArray(catalogSearch.body.results)?catalogSearch.body.results.length:0,firstProduct:catalogSearch.body.results?.[0]?{id:catalogSearch.body.results[0].id,name:catalogSearch.body.results[0].name,status:catalogSearch.body.results[0].status,domain_id:catalogSearch.body.results[0].domain_id}:null}:catalogSearch.body},
+      catalogDetail:{status:catalogDetail.status,ok:catalogDetail.ok,body:catalogDetail.ok?{id:catalogDetail.body.id,name:catalogDetail.body.name,status:catalogDetail.body.status,hasBuyBoxWinner:Boolean(winnerItemId),buyBoxWinner:winnerItemId?{item_id:winnerItemId,price:catalogDetail.body.buy_box_winner?.price||null,currency_id:catalogDetail.body.buy_box_winner?.currency_id||null}:null}:catalogDetail.body},
+      winnerItem:{status:winnerItem.status,ok:winnerItem.ok,body:winnerItem.ok?{id:winnerItem.body.id,title:winnerItem.body.title,price:winnerItem.body.price,permalink:winnerItem.body.permalink,seller:winnerItem.body.seller?.id}:winnerItem.body},
+      reviews:{status:reviews.status,ok:reviews.ok,body:reviews.ok?{rating_average:reviews.body.rating_average,review_count:reviews.body.paging?.total}:reviews.body}
     },
     guidance:{
       hasMercadoPagoScopes:hasMercadoPagoScopes?"A aplicação/token ainda apresenta scopes do Mercado Pago (urn:mp:...). A documentação exige separar as aplicações por unidade de negócio.":"Nenhum scope urn:mp foi encontrado nos dados retornados, ou a API não expôs essa informação.",
