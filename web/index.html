@@ -545,153 +545,61 @@
                 <div>
                     <small>CONTAS E SERVIÇOS</small>
                     <h1>Integrações</h1>
-                    <p>
-                        Conecte suas contas e configure as fontes de dados.
-                    </p>
+                    <p>Teste os acessos reais das plataformas e acompanhe o estado da conexão.</p>
                 </div>
             </div>
 
             <div class="cards integrations">
-
-                <!-- SHOPEE -->
                 <article>
-
                     <div class="platform">
                         <b class="logo shopee">S</b>
-                        <em class="warn">Acesso pendente</em>
+                        <em id="shopee-status-pill" class="warn">Não testada</em>
                     </div>
-
                     <h3>Shopee Afiliados</h3>
-
-                    <p>
-                        Open API oficial para links, conversões e comissões, conforme permissões liberadas para sua conta.
-                    </p>
-
-                    <label>App ID</label>
-                    <input disabled placeholder="Disponível após liberação da API">
-
-                    <label>App Secret</label>
-                    <input disabled placeholder="Credencial protegida">
-
-                    <button class="outline" disabled>
-                        Conectar Shopee
-                    </button>
-
-                    <small>
-                        Você informou que ainda não possui acesso à Open API. Solicite a liberação antes de inserir credenciais.
-                    </small>
-
+                    <p>Teste a autenticação e a operação productOfferV2 usando as credenciais armazenadas no servidor.</p>
+                    <button class="primary" id="test-shopee" type="button">Testar conexão Shopee</button>
+                    <p id="shopee-result" class="integration-result" role="status" aria-live="polite">O teste não exibe nem retorna sua chave secreta.</p>
                 </article>
 
-                <!-- MERCADO LIVRE -->
                 <article>
-
                     <div class="platform">
                         <b class="logo ml">M</b>
-                        <em>Pendente</em>
+                        <em id="meli-status-pill">OAuth autorizado</em>
                     </div>
-
-                    <h3>Mercado Livre Afiliados</h3>
-
-                    <p>
-                        Integração a implementar após confirmar endpoints e permissões disponíveis para sua conta.
-                    </p>
-
-                    <label>Estado da conexão</label>
-
-                    <input
-                        disabled
-                        value="Aguardando configuração OAuth/API"
-                    >
-
-                    <button class="outline" disabled>
-                        Conectar Mercado Livre
-                    </button>
-
-                    <small>
-                        Não insira senha da conta. A autenticação deverá usar fluxo seguro e tokens criptografados no servidor.
-                    </small>
-
+                    <h3>Mercado Livre</h3>
+                    <p>Reautorize sua conta ou execute o diagnóstico de permissões. A busca tradicional pode continuar restrita, mesmo com OAuth válido.</p>
+                    <div class="integration-actions">
+                        <button class="primary" id="connect-meli" type="button">Autorizar / reconectar</button>
+                        <button class="outline" id="test-meli" type="button">Diagnosticar API</button>
+                    </div>
+                    <p id="meli-result" class="integration-result" role="status" aria-live="polite">Use “Diagnosticar API” para testar o token e as rotas de busca e catálogo.</p>
                 </article>
-
             </div>
 
-            <!-- WHATSAPP -->
             <article class="panel whatsapp-panel">
-
                 <div class="panelhead">
-
                     <div>
                         <h3>WhatsApp</h3>
-
-                        <small>
-                            Conecte seu aparelho para habilitar publicações nos grupos.
-                        </small>
+                        <small>Conecte seu aparelho para habilitar publicações nos grupos.</small>
                     </div>
-
-                    <span
-                        id="whatsapp-status"
-                        class="status-pill"
-                    >
-                        Desconectado
-                    </span>
-
+                    <span id="whatsapp-status" class="status-pill">Desconectado</span>
                 </div>
-
                 <div class="whatsapp-actions">
-
-                    <button
-                        class="primary"
-                        id="whatsapp-connect"
-                        type="button"
-                    >
-                        Conectar WhatsApp
-                    </button>
-
-                    <button
-                        class="outline"
-                        id="whatsapp-refresh"
-                        type="button"
-                    >
-                        Atualizar status
-                    </button>
-
+                    <button class="primary" id="whatsapp-connect" type="button">Conectar WhatsApp</button>
+                    <button class="outline" id="whatsapp-refresh" type="button">Atualizar status</button>
                 </div>
-
-                <p id="whatsapp-message" class="sub">
-                    Clique em "Conectar WhatsApp" para gerar o QR Code.
-                </p>
-
+                <p id="whatsapp-message" class="sub">Clique em “Conectar WhatsApp” para gerar o QR Code.</p>
                 <div id="whatsapp-qr-container" hidden>
-
-                    <p>
-                        <b>Leia o QR Code com seu celular</b>
-                    </p>
-
-                    <img
-                        id="whatsapp-qr-code"
-                        alt="QR Code para conectar o WhatsApp"
-                    >
-
-                    <small>
-                        Abra o WhatsApp no celular, acesse Aparelhos conectados e escaneie o código.
-                    </small>
-
+                    <p><b>Leia o QR Code com seu celular</b></p>
+                    <img id="whatsapp-qr-code" alt="QR Code para conectar o WhatsApp">
+                    <small>Abra o WhatsApp no celular, acesse Aparelhos conectados e escaneie o código.</small>
                 </div>
-
             </article>
 
-            <!-- SEGURANÇA -->
             <article class="panel">
-
                 <h3>Segurança das credenciais</h3>
-
-                <p>
-                    As chaves serão armazenadas somente no backend, criptografadas e com acesso restrito.
-                </p>
-
+                <p>App IDs, Client Secrets, tokens e chaves ficam no ambiente do servidor, nunca no navegador ou no repositório público.</p>
             </article>
-
         </section>
 
         <!-- CONFIGURAÇÕES -->
