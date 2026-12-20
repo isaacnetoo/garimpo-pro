@@ -255,6 +255,9 @@ app.post("/api/scan",asyncRoute(async(_req,res)=>{const result=await runScan();i
 app.post("/api/evaluate",asyncRoute(async(req,res)=>{const q=await getSetting("qualification",{});res.json(scoreDeal(req.body,q));}));
 app.use((err,_req,res,_next)=>{console.error(err);res.status(500).json({error:process.env.NODE_ENV==="production"?"Erro interno do servidor":err.message});});
 const server=app.listen(config.port,()=>console.log(`Garimpo Pro em http://localhost:${config.port}`));
+whatsappClient.restoreSavedWhatsAppSession()
+  .then(status => console.log(`[WhatsApp] Estado após restauração automática: ${status.status}`))
+  .catch(error => console.error("[WhatsApp] Não foi possível restaurar a sessão salva:", error.message));
 cron.schedule("*/1 * * * *",async()=>{try{await processWhatsAppQueue()}catch(e){console.error("Fila WhatsApp:",e.message)}});
 if(cron.validate(config.scanCron))cron.schedule(config.scanCron,async()=>{try{console.log("Varredura:",await runScan())}catch(e){console.error("Varredura falhou:",e.message)}});
 async function shutdown(){server.close();await pool.end();process.exit(0)}process.on("SIGINT",shutdown);process.on("SIGTERM",shutdown);
