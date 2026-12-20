@@ -149,3 +149,6 @@ a.offer-title:hover{color:#7052e8;text-decoration:underline}
 .integration-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:15px}
 .integration-result{min-height:34px;margin:14px 0 0!important;padding:10px 11px;background:#f7f7fb;border:1px solid #ececf3;border-radius:10px;color:#73778b;font-size:10px!important;line-height:1.6}
 .offers-panel .empty{min-height:120px;display:flex;flex-direction:column;justify-content:center;align-items:center}
+
+.offer-status.monitoring{background:#fff6e8;color:#a36b25}
+.offer-status.monitoring.pending{background:#f0f2f8;color:#667087}
