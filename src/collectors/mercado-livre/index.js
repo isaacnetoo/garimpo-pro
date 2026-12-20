@@ -127,6 +127,7 @@ export class MercadoLivreCollector extends BaseCollector {
   async searchCatalog({ category, limit }) {
     const terms = CATEGORY_TERMS[category];
     const productsById = new Map();
+    const processedProductIds = new Set();
     const offersByItemId = new Map();
     const detailBudget = Math.min(Math.max(limit * 2, 12), 30);
     let detailsChecked = 0;
@@ -153,7 +154,9 @@ export class MercadoLivreCollector extends BaseCollector {
         if (product?.id) productsById.set(String(product.id), product);
       }
 
-      for (const product of productsById.values()) {
+      for (const product of results) {
+        if (!product?.id || processedProductIds.has(String(product.id))) continue;
+        processedProductIds.add(String(product.id));
         if (detailsChecked >= detailBudget || offersByItemId.size >= limit) break;
         detailsChecked++;
         this.catalogProductsChecked = detailsChecked;
