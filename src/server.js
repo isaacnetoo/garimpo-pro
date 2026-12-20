@@ -9,8 +9,7 @@ import { allSettings, getSetting, setSetting } from "./services/settings-service
 import { createAffiliateLink } from "./services/affiliate-link-service.js";
 import { RssCollector } from "./collectors/feeds/rss.js";
 import { enqueueQualifiedOffer } from "./services/publication-service.js";
-import { createMercadoLivreAuthorizationUrl, completeMercadoLivreAuthorization, storeMercadoLivreNotification } from "./services/mercado-livre-oauth.js";
-import { getValidMercadoLivreAccessToken } from "./services/mercado-livre-oauth.js";
+import { createMercadoLivreAuthorizationUrl, completeMercadoLivreAuthorization, storeMercadoLivreNotification, getValidMercadoLivreAccessToken } from "./services/mercado-livre-oauth.js";
 
 const app=express();
 const whatsappClient = await import("./publishers/whatsapp/client.js");
