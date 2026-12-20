@@ -39,6 +39,8 @@ services:
         value: "false"
       - key: WHATSAPP_AUTO_SEND
         value: "false"
+      - key: WHATSAPP_SESSION_PATH
+        value: /var/data/whatsapp-session
       - key: SCAN_CRON
         value: "0 * * * *"
       - key: MIN_RATING
