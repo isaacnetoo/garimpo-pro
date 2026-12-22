@@ -25,6 +25,7 @@ function go(id) {
   if (id === 'sales') loadSales();
   if (id === 'publishing') loadPublicationGroups();
   if (id === 'deals') loadDeals();
+  if (id === 'integrations') loadIntegrations();
 }
 
 $$('[data-page]').forEach(x => x.onclick = () => go(x.dataset.page));
@@ -363,6 +364,7 @@ function draw() {
 window.onresize = draw;
 
 loadStatus();
+loadIntegrations();
 loadSettings();
 
 setInterval(loadStatus, 30000);
@@ -499,6 +501,25 @@ async function connectWhatsApp() {
 
 // Botão para iniciar conexão
 $('#whatsapp-connect')?.addEventListener('click', connectWhatsApp);
+
+
+function fmtCheckedAt(value){
+  if(!value) return "";
+  const d=new Date(value);
+  return Number.isNaN(d.getTime())?"":` · último teste ${d.toLocaleString("pt-BR")}`;
+}
+async function loadIntegrations(){
+  try{
+    const data=await api("/api/integrations/status");
+    const shopee=data.shopee||{}, meli=data.mercado_livre||{};
+    const sp=$("#shopee-status-pill"), sr=$("#shopee-result");
+    if(sp){ sp.textContent=shopee.connected?"Conectada":(shopee.credentialsConfigured?"Credenciais configuradas":"Não conectada"); sp.className="status-pill"; }
+    if(sr && shopee.lastResult) sr.textContent=`${shopee.lastResult}${fmtCheckedAt(shopee.lastCheckedAt)}`;
+    const mp=$("#meli-status-pill"), mr=$("#meli-result");
+    if(mp){ mp.textContent=meli.connected?(meli.publicSearchAllowed===false?"OAuth válido · busca restrita":"Conectado"):"Não conectado"; mp.className="status-pill"; }
+    if(mr && meli.lastResult) mr.textContent=`${meli.lastResult}${fmtCheckedAt(meli.lastCheckedAt)}`;
+  }catch{ /* mantém o estado atual da tela */ }
+}
 
 async function testShopeeConnection() {
   const button = $("#test-shopee");

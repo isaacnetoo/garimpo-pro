@@ -62,6 +62,48 @@ app.use(express.static(fileURLToPath(new URL("../web", import.meta.url))));
 const asyncRoute=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
 app.get("/health",asyncRoute(async(_req,res)=>{try{await query("SELECT 1");}catch(e){return res.status(503).json({ok:false,service:"garimpo-pro",database:"disconnected",error:e.code||e.message||"database_unavailable"});}res.json({ok:true,service:"garimpo-pro",database:"connected",integrations:{shopee:config.platforms.shopee.enabled?"enabled":"waiting_credentials",mercado_livre:config.platforms.mercadoLivre.enabled?"enabled":"disabled",whatsapp:config.whatsapp.enabled?"configured":"pending_provider"}})}));
 
+// Persistent integration status: test/sync/scan results are stored in
+// app_settings so the panel never resets to "não testado" on reload.
+async function recordIntegrationStatus(platform, patch){
+  try{
+    const current=await getSetting("integration_status",{});
+    const next={...current,[platform]:{...(current?.[platform]||{}),...patch,checkedAt:new Date().toISOString()}};
+    await setSetting("integration_status",next);
+    return next[platform];
+  }catch{ return null; }
+}
+app.get("/api/integrations/status",asyncRoute(async(_req,res)=>{
+  const stored=await getSetting("integration_status",{}).catch(()=>({}));
+  let meliToken=null,lastScan=null,lastShopeeEvent=null;
+  try{ meliToken=(await query("SELECT user_id,expires_at,updated_at FROM meli_oauth_tokens ORDER BY updated_at DESC LIMIT 1")).rows[0]||null; }catch{}
+  try{ lastScan=(await query("SELECT started_at,finished_at,status,products_found FROM scan_logs ORDER BY started_at DESC LIMIT 1")).rows[0]||null; }catch{}
+  try{ lastShopeeEvent=(await query("SELECT MAX(imported_at) AS imported_at FROM affiliate_events WHERE platform='shopee' AND external_order_id LIKE 'shopee:%'")).rows[0]||null; }catch{}
+  const shopeeCreds=Boolean(process.env.SHOPEE_APP_ID&&process.env.SHOPEE_APP_SECRET);
+  const shopeeStored=stored?.shopee||null;
+  const meliStored=stored?.mercado_livre||null;
+  res.json({
+    shopee:{
+      connected:Boolean(shopeeStored?.ok)||Boolean(lastShopeeEvent?.imported_at)||shopeeCreds,
+      credentialsConfigured:shopeeCreds,
+      enabled:config.platforms.shopee.enabled,
+      lastCheckedAt:shopeeStored?.checkedAt||lastShopeeEvent?.imported_at||null,
+      lastResult:shopeeStored?.message||(lastShopeeEvent?.imported_at?"Sincronização de vendas concluída":shopeeCreds?"Credenciais configuradas no servidor":null),
+      ok:shopeeStored?Boolean(shopeeStored.ok):Boolean(lastShopeeEvent?.imported_at||shopeeCreds)
+    },
+    mercado_livre:{
+      connected:Boolean(meliToken)||Boolean(meliStored?.ok),
+      tokenStored:Boolean(meliToken),
+      tokenExpiresAt:meliToken?.expires_at||null,
+      enabled:config.platforms.mercadoLivre.enabled,
+      lastCheckedAt:meliStored?.checkedAt||meliToken?.updated_at||null,
+      lastResult:meliStored?.message||(meliToken?"OAuth autorizado (token armazenado)":null),
+      ok:meliStored?Boolean(meliStored.ok):Boolean(meliToken),
+      publicSearchAllowed:meliStored?.publicSearchAllowed??null
+    },
+    lastScan
+  });
+}));
+
 // Real overview aggregates (Shopee + Mercado Livre combined, nothing illustrative).
 let affiliateOrdersColumnReady=false;
 async function ensureAffiliateOrdersColumn(){
@@ -288,6 +330,7 @@ app.get("/api/mercadolivre/diagnostics",asyncRoute(async(_req,res)=>{
   const appScopes=Array.isArray(app.body?.scopes)?app.body.scopes:[];
   const authorizationScopes=Array.isArray(ownAuthorization?.scopes)?ownAuthorization.scopes:[];
   const hasMercadoPagoScopes=[...appScopes,...authorizationScopes].some(scope=>String(scope).startsWith("urn:mp:"));
+  await recordIntegrationStatus("mercado_livre",{ok:me.ok,publicSearchAllowed:search.ok,message:`OAuth ${me.ok?"válido":"inválido"} · catálogo ${catalogSearch.ok?"HTTP 200":"indisponível"} · busca tradicional ${search.ok?"HTTP 200":"bloqueada"}`});
   res.json({
     checkedAt:new Date().toISOString(),
     summary:{
@@ -354,7 +397,7 @@ app.post("/webhooks/mercadolivre",asyncRoute(async(req,res)=>{
   }
 }));
 
-app.post("/api/shopee/test",asyncRoute(async(_req,res)=>{try{const {testShopeeConnection}=await import("./collectors/shopee/index.js");res.json(await testShopeeConnection());}catch(error){res.status(502).json({connected:false,message:error.message,checkedAt:new Date().toISOString()});}}));
+app.post("/api/shopee/test",asyncRoute(async(_req,res)=>{try{const {testShopeeConnection}=await import("./collectors/shopee/index.js");const result=await testShopeeConnection();await recordIntegrationStatus("shopee",{ok:true,message:`Autenticação aceita · operação ${result.operation||"productOfferV2"} · produtos retornados: ${result.productsReturned??0}`});res.json(result);}catch(error){await recordIntegrationStatus("shopee",{ok:false,message:error.message});res.status(502).json({connected:false,message:error.message,checkedAt:new Date().toISOString()});}}));
 // Automatic Shopee sales/commission sync (conversionReport, last ~90 days).
 // Mercado Livre has no known public affiliate-report API: ML totals enter via
 // POST /api/affiliate/manual into the same affiliate_events table.
@@ -362,6 +405,7 @@ app.post("/api/affiliate/sync/shopee",asyncRoute(async(_req,res)=>{
   try{
     const result=await syncShopeeAffiliate();
     if(result.status==="already_running")return res.status(409).json({error:"Já existe uma sincronização da Shopee em andamento."});
+    await recordIntegrationStatus("shopee",{ok:true,message:`Sincronização de vendas concluída · ${result.synced??result.fetched??0} conversões`});
     res.json(result);
   }catch(error){
     const dbDown=["ECONNREFUSED","ENOTFOUND","ETIMEDOUT","57P03"].includes(error.code)||error instanceof AggregateError;
