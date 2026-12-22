@@ -568,12 +568,13 @@
                         <em id="meli-status-pill">Verificando…</em>
                     </div>
                     <h3>Mercado Livre</h3>
-                    <p>Reautorize sua conta ou execute o diagnóstico de permissões. A busca tradicional pode continuar restrita, mesmo com OAuth válido.</p>
+                    <p>A sessão da Central de Afiliados alimenta os dados de vendas e comissões. A autenticação OAuth continua disponível para as APIs de catálogo.</p>
                     <div class="integration-actions">
-                        <button class="primary" id="connect-meli" type="button">Autorizar / reconectar</button>
+                        <button class="primary" id="sync-meli-panel" type="button">Sincronizar vendas e comissões</button>
+                        <button class="outline" id="connect-meli" type="button">Autorizar OAuth</button>
                         <button class="outline" id="test-meli" type="button">Diagnosticar API</button>
                     </div>
-                    <p id="meli-result" class="integration-result" role="status" aria-live="polite">Use “Diagnosticar API” para testar o token e as rotas de busca e catálogo.</p>
+                    <p id="meli-result" class="integration-result" role="status" aria-live="polite">A sincronização importa os indicadores do painel de afiliados para o banco de dados.</p>
                 </article>
             </div>
 
