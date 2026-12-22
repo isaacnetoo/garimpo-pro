@@ -106,6 +106,7 @@ CREATE TABLE IF NOT EXISTS affiliate_events (
   offer_id BIGINT REFERENCES offers(id) ON DELETE SET NULL,
   gross_amount NUMERIC(12,2) NOT NULL DEFAULT 0,
   commission_amount NUMERIC(12,2) NOT NULL DEFAULT 0,
+  orders_count INTEGER NOT NULL DEFAULT 1,
   status VARCHAR(30) NOT NULL DEFAULT 'pending',
   occurred_at TIMESTAMPTZ,
   imported_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -167,3 +168,9 @@ CREATE INDEX IF NOT EXISTS idx_meli_notifications_status_received
   ON meli_notifications(process_status, received_at DESC);
 CREATE INDEX IF NOT EXISTS idx_meli_notifications_topic_received
   ON meli_notifications(topic, received_at DESC);
+
+-- Manual monthly affiliate totals (idempotent per platform + month).
+ALTER TABLE affiliate_events ADD COLUMN IF NOT EXISTS orders_count INTEGER NOT NULL DEFAULT 1;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_affiliate_events_manual_month
+  ON affiliate_events(platform, external_order_id)
+  WHERE external_order_id LIKE 'manual:%';

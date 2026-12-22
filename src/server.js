@@ -60,8 +60,88 @@ app.use((req,res,next)=>{
 app.use(express.static(fileURLToPath(new URL("../web", import.meta.url))));
 const asyncRoute=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
 app.get("/health",asyncRoute(async(_req,res)=>{try{await query("SELECT 1");}catch(e){return res.status(503).json({ok:false,service:"garimpo-pro",database:"disconnected",error:e.code||e.message||"database_unavailable"});}res.json({ok:true,service:"garimpo-pro",database:"connected",integrations:{shopee:config.platforms.shopee.enabled?"enabled":"waiting_credentials",mercado_livre:config.platforms.mercadoLivre.enabled?"enabled":"disabled",whatsapp:config.whatsapp.enabled?"configured":"pending_provider"}})}));
-app.get("/api/dashboard",asyncRoute(async(_req,res)=>{const [totals,scans,groups,sources,pubs,commission]=await Promise.all([
- query("SELECT status,COUNT(*)::int total FROM offers GROUP BY status"),query("SELECT id,started_at,finished_at,status,products_found,products_qualified,products_rejected FROM scan_logs ORDER BY started_at DESC LIMIT 10"),query("SELECT COUNT(*)::int total,COUNT(*) FILTER(WHERE active)::int active FROM publication_groups"),query("SELECT COUNT(*)::int total,COUNT(*) FILTER(WHERE active)::int active FROM sources"),query("SELECT status,COUNT(*)::int total FROM publications GROUP BY status"),query("SELECT COALESCE(SUM(commission_amount) FILTER(WHERE status='approved'),0)::numeric(12,2) approved,COALESCE(SUM(commission_amount) FILTER(WHERE status IN ('pending','processing')),0)::numeric(12,2) pending FROM affiliate_events")]);res.json({totals:totals.rows,scans:scans.rows,groups:groups.rows[0],sources:sources.rows[0],publications:pubs.rows,commissions:commission.rows[0]});}));
+
+// Real overview aggregates (Shopee + Mercado Livre combined, nothing illustrative).
+let affiliateOrdersColumnReady=false;
+async function ensureAffiliateOrdersColumn(){
+  if(affiliateOrdersColumnReady)return;
+  await query("ALTER TABLE affiliate_events ADD COLUMN IF NOT EXISTS orders_count INTEGER NOT NULL DEFAULT 1");
+  await query("CREATE UNIQUE INDEX IF NOT EXISTS idx_affiliate_events_manual_month ON affiliate_events(platform, external_order_id) WHERE external_order_id LIKE 'manual:%'");
+  affiliateOrdersColumnReady=true;
+}
+const DASHBOARD_PERIODS={
+  hoje:{label:"Hoje",start:"date_trunc('day',NOW() AT TIME ZONE 'America/Sao_Paulo')",end:"date_trunc('day',NOW() AT TIME ZONE 'America/Sao_Paulo') + INTERVAL '1 day'",prevStart:"date_trunc('day',NOW() AT TIME ZONE 'America/Sao_Paulo') - INTERVAL '1 day'"},
+  "7d":{label:"Últimos 7 dias",start:"date_trunc('day',NOW() AT TIME ZONE 'America/Sao_Paulo') - INTERVAL '6 days'",end:"date_trunc('day',NOW() AT TIME ZONE 'America/Sao_Paulo') + INTERVAL '1 day'",prevStart:"date_trunc('day',NOW() AT TIME ZONE 'America/Sao_Paulo') - INTERVAL '13 days'"},
+  "30d":{label:"Últimos 30 dias",start:"date_trunc('day',NOW() AT TIME ZONE 'America/Sao_Paulo') - INTERVAL '29 days'",end:"date_trunc('day',NOW() AT TIME ZONE 'America/Sao_Paulo') + INTERVAL '1 day'",prevStart:"date_trunc('day',NOW() AT TIME ZONE 'America/Sao_Paulo') - INTERVAL '59 days'"},
+  mes:{label:"Este mês",start:"date_trunc('month',NOW() AT TIME ZONE 'America/Sao_Paulo')",end:"date_trunc('month',NOW() AT TIME ZONE 'America/Sao_Paulo') + INTERVAL '1 month'",prevStart:"date_trunc('month',NOW() AT TIME ZONE 'America/Sao_Paulo') - INTERVAL '1 month'"}
+};
+function dashboardRange(period){
+  const r=DASHBOARD_PERIODS[period];
+  return `WITH range AS (SELECT ((${r.start}) AT TIME ZONE 'America/Sao_Paulo') AS start_at, ((${r.end}) AT TIME ZONE 'America/Sao_Paulo') AS end_at, ((${r.prevStart}) AT TIME ZONE 'America/Sao_Paulo') AS prev_start_at)`;
+}
+app.get("/api/dashboard",asyncRoute(async(req,res)=>{
+  const period=DASHBOARD_PERIODS[req.query.period]?String(req.query.period):"30d";
+  await ensureAffiliateOrdersColumn();
+  const R=dashboardRange(period);
+  const [offersByPlatform,publicationsByStatus,affiliateByPlatform,previous,series,scans,groups,sources,totals,pubTotals,commission]=await Promise.all([
+    query(`${R} SELECT platform,COUNT(*)::int found,COUNT(*) FILTER(WHERE status='qualified')::int qualified,COUNT(*) FILTER(WHERE status='rejected')::int rejected FROM offers,range WHERE first_seen_at>=range.start_at AND first_seen_at<range.end_at GROUP BY platform`),
+    query(`${R} SELECT status,COUNT(*)::int total FROM publications,range WHERE COALESCE(published_at,created_at)>=range.start_at AND COALESCE(published_at,created_at)<range.end_at GROUP BY status`),
+    query(`${R} SELECT platform,COALESCE(SUM(gross_amount),0)::numeric(12,2) gross_amount,COALESCE(SUM(commission_amount),0)::numeric(12,2) commission_amount,COALESCE(SUM(commission_amount) FILTER(WHERE status='approved'),0)::numeric(12,2) approved_commission,COALESCE(SUM(commission_amount) FILTER(WHERE status IN ('pending','processing')),0)::numeric(12,2) pending_commission,COALESCE(SUM(orders_count),0)::int orders FROM affiliate_events,range WHERE COALESCE(occurred_at,imported_at)>=range.start_at AND COALESCE(occurred_at,imported_at)<range.end_at GROUP BY platform`),
+    query(`${R} SELECT (SELECT COALESCE(SUM(gross_amount),0) FROM affiliate_events WHERE COALESCE(occurred_at,imported_at)>=range.prev_start_at AND COALESCE(occurred_at,imported_at)<range.start_at)::numeric(12,2) gross_amount,(SELECT COALESCE(SUM(commission_amount),0) FROM affiliate_events WHERE COALESCE(occurred_at,imported_at)>=range.prev_start_at AND COALESCE(occurred_at,imported_at)<range.start_at)::numeric(12,2) commission_amount,(SELECT COALESCE(SUM(orders_count),0) FROM affiliate_events WHERE COALESCE(occurred_at,imported_at)>=range.prev_start_at AND COALESCE(occurred_at,imported_at)<range.start_at)::int orders,(SELECT COUNT(*) FROM publications WHERE status='published' AND COALESCE(published_at,created_at)>=range.prev_start_at AND COALESCE(published_at,created_at)<range.start_at)::int published FROM range`),
+    query(`${R}, days AS (SELECT generate_series((range.start_at AT TIME ZONE 'America/Sao_Paulo')::date,((range.end_at - INTERVAL '1 day') AT TIME ZONE 'America/Sao_Paulo')::date,INTERVAL '1 day')::date AS day FROM range) SELECT days.day::text AS day,(SELECT COUNT(*) FROM offers WHERE status='qualified' AND (first_seen_at AT TIME ZONE 'America/Sao_Paulo')::date=days.day)::int qualified,(SELECT COUNT(*) FROM publications WHERE status='published' AND (COALESCE(published_at,created_at) AT TIME ZONE 'America/Sao_Paulo')::date=days.day)::int published FROM days ORDER BY days.day`),
+    query("SELECT id,started_at,finished_at,status,products_found,products_qualified,products_rejected FROM scan_logs ORDER BY started_at DESC LIMIT 10"),
+    query("SELECT COUNT(*)::int total,COUNT(*) FILTER(WHERE active)::int active FROM publication_groups"),
+    query("SELECT COUNT(*)::int total,COUNT(*) FILTER(WHERE active)::int active FROM sources"),
+    query("SELECT status,COUNT(*)::int total FROM offers GROUP BY status"),
+    query("SELECT status,COUNT(*)::int total FROM publications GROUP BY status"),
+    query("SELECT COALESCE(SUM(commission_amount) FILTER(WHERE status='approved'),0)::numeric(12,2) approved,COALESCE(SUM(commission_amount) FILTER(WHERE status IN ('pending','processing')),0)::numeric(12,2) pending FROM affiliate_events")
+  ]);
+  const platforms=["shopee","mercado_livre"];
+  const byPlatform=Object.fromEntries(platforms.map(platform=>{
+    const o=offersByPlatform.rows.find(r=>r.platform===platform)||{};
+    const a=affiliateByPlatform.rows.find(r=>r.platform===platform)||{};
+    return [platform,{offers:{found:o.found||0,qualified:o.qualified||0,rejected:o.rejected||0},grossAmount:Number(a.gross_amount||0),commissionAmount:Number(a.commission_amount||0),approvedCommission:Number(a.approved_commission||0),pendingCommission:Number(a.pending_commission||0),orders:a.orders||0}];
+  }));
+  const sum=key=>platforms.reduce((t,p)=>t+byPlatform[p][key],0);
+  const published=(publicationsByStatus.rows.find(r=>r.status==="published")||{}).total||0;
+  const prev=previous.rows[0]||{};
+  const change=(current,previousValue)=>Number(previousValue)>0?Number((((current-Number(previousValue))/Number(previousValue))*100).toFixed(1)):null;
+  const current={grossAmount:sum("grossAmount"),commissionAmount:sum("commissionAmount"),orders:sum("orders"),published};
+  res.json({
+    period,periodLabel:DASHBOARD_PERIODS[period].label,
+    offers:{found:platforms.reduce((t,p)=>t+byPlatform[p].offers.found,0),qualified:platforms.reduce((t,p)=>t+byPlatform[p].offers.qualified,0),rejected:platforms.reduce((t,p)=>t+byPlatform[p].offers.rejected,0),byPlatform:Object.fromEntries(platforms.map(p=>[p,byPlatform[p].offers]))},
+    affiliate:{...current,approvedCommission:sum("approvedCommission"),pendingCommission:sum("pendingCommission"),byPlatform:Object.fromEntries(platforms.map(p=>[p,{grossAmount:byPlatform[p].grossAmount,commissionAmount:byPlatform[p].commissionAmount,approvedCommission:byPlatform[p].approvedCommission,pendingCommission:byPlatform[p].pendingCommission,orders:byPlatform[p].orders}]))},
+    publications:{byStatus:publicationsByStatus.rows,published,total:publicationsByStatus.rows.reduce((t,r)=>t+r.total,0)},
+    previous:{grossAmount:Number(prev.gross_amount||0),commissionAmount:Number(prev.commission_amount||0),orders:prev.orders||0,published:prev.published||0},
+    changes:{grossAmount:change(current.grossAmount,prev.gross_amount),commissionAmount:change(current.commissionAmount,prev.commission_amount),orders:change(current.orders,prev.orders),published:change(current.published,prev.published)},
+    series:series.rows,
+    lastScan:scans.rows[0]||null,
+    // Backwards-compatible fields used elsewhere in the panel.
+    totals:totals.rows,scans:scans.rows,groups:groups.rows[0],sources:sources.rows[0],publicationsAll:pubTotals.rows,commissions:commission.rows[0]
+  });
+}));
+app.post("/api/affiliate/manual",asyncRoute(async(req,res)=>{
+  const platform=String(req.body?.platform||"");
+  const month=String(req.body?.month||"");
+  const grossAmount=Number(req.body?.gross_amount ?? req.body?.grossAmount);
+  const commissionAmount=Number(req.body?.commission_amount ?? req.body?.commissionAmount);
+  const ordersCount=Number(req.body?.orders_count ?? req.body?.ordersCount);
+  if(!["shopee","mercado_livre"].includes(platform))return res.status(400).json({error:"Informe platform: shopee ou mercado_livre."});
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return res.status(400).json({error:"Informe month no formato AAAA-MM."});
+  if(!Number.isFinite(grossAmount)||grossAmount<0||!Number.isFinite(commissionAmount)||commissionAmount<0)return res.status(400).json({error:"gross_amount e commission_amount devem ser números não negativos."});
+  if(!Number.isInteger(ordersCount)||ordersCount<0)return res.status(400).json({error:"orders_count deve ser um inteiro não negativo."});
+  await ensureAffiliateOrdersColumn();
+  const r=await query(
+    `INSERT INTO affiliate_events(platform,external_order_id,gross_amount,commission_amount,orders_count,status,occurred_at,raw_data)
+     VALUES($1,$2,$3,$4,$5,'approved',(($6::date)::timestamp AT TIME ZONE 'America/Sao_Paulo'),jsonb_build_object('source','manual_monthly','month',$7))
+     ON CONFLICT(platform,external_order_id) WHERE external_order_id LIKE 'manual:%'
+     DO UPDATE SET gross_amount=EXCLUDED.gross_amount,commission_amount=EXCLUDED.commission_amount,orders_count=EXCLUDED.orders_count,status='approved',occurred_at=EXCLUDED.occurred_at,raw_data=EXCLUDED.raw_data,imported_at=NOW()
+     RETURNING id,platform,external_order_id,gross_amount,commission_amount,orders_count,status,occurred_at`,
+    [platform,`manual:${month}`,grossAmount,commissionAmount,ordersCount,`${month}-01`,month]
+  );
+  res.status(201).json({...r.rows[0],month});
+}));
+
 app.get("/api/offers",asyncRoute(async(req,res)=>{const status=String(req.query.status||"qualified");const limit=Math.min(Math.max(Number(req.query.limit||50),1),200);const r=await query("SELECT id,platform,external_id,title,category,product_url,affiliate_url,image_url,current_price,previous_price,rating,review_count,score,status,rejection_reason,last_seen_at FROM offers WHERE ($1='all' OR status=$1) ORDER BY score DESC,last_seen_at DESC LIMIT $2",[status,limit]);res.json(r.rows)}));
 app.post("/api/offers/intake",asyncRoute(async(req,res)=>{const p=req.body;if(!p.platform||!p.externalId||!p.title||!p.productUrl||!p.category||!Number.isFinite(Number(p.currentPrice)))return res.status(400).json({error:"Informe platform, externalId, title, productUrl, category e currentPrice."});const {evaluateAndSave}=await import("./services/offer-service.js");res.status(201).json(await evaluateAndSave(p));}));
 app.post("/api/offers/:id/affiliate-link",asyncRoute(async(req,res)=>{const r=await query("SELECT platform,product_url FROM offers WHERE id=$1",[req.params.id]);if(!r.rowCount)return res.status(404).json({error:"Oferta não encontrada."});const result=await createAffiliateLink(r.rows[0].platform,r.rows[0].product_url,{offerId:req.params.id});if(result.affiliateUrl)await query("UPDATE offers SET affiliate_url=$2,updated_at=NOW() WHERE id=$1",[req.params.id,result.affiliateUrl]);res.json(result)}));
@@ -162,7 +242,7 @@ app.post("/api/sources",asyncRoute(async(req,res)=>{const {name,sourceType,sourc
 app.post("/api/sources/:id/check",asyncRoute(async(req,res)=>{const r=await query("SELECT * FROM sources WHERE id=$1",[req.params.id]);if(!r.rowCount)return res.status(404).json({error:"Fonte não encontrada."});if(r.rows[0].source_type!=="rss")return res.status(409).json({error:"Esta versão só consegue testar feeds RSS. Telegram/WhatsApp exigem credenciais e autorização próprias."});try{const items=await new RssCollector().read(r.rows[0].source_url);await query("UPDATE sources SET last_checked_at=NOW(),last_error=NULL WHERE id=$1",[req.params.id]);res.json({checked:true,itemsFound:items.length,items:items.slice(0,10)});}catch(e){await query("UPDATE sources SET last_checked_at=NOW(),last_error=$2 WHERE id=$1",[req.params.id,e.message]);res.status(502).json({error:e.message});}}));
 app.get("/api/affiliate/accounts",asyncRoute(async(_req,res)=>res.json((await query("SELECT id,owner_label,platform,account_label,status,created_at FROM affiliate_accounts ORDER BY owner_label,platform")).rows)));
 app.post("/api/affiliate/accounts",asyncRoute(async(req,res)=>{const {ownerLabel,platform,accountLabel}=req.body;if(!ownerLabel||!platform||!['shopee','mercado_livre'].includes(platform))return res.status(400).json({error:"Informe ownerLabel e uma plataforma válida."});const r=await query("INSERT INTO affiliate_accounts(owner_label,platform,account_label) VALUES($1,$2,$3) ON CONFLICT(owner_label,platform) DO UPDATE SET account_label=EXCLUDED.account_label RETURNING id,owner_label,platform,account_label,status",[ownerLabel,platform,accountLabel||null]);res.status(201).json(r.rows[0]);}));
-app.get("/api/affiliate/summary",asyncRoute(async(_req,res)=>{const r=await query("SELECT COALESCE(SUM(gross_amount),0)::numeric(12,2) gross,COALESCE(SUM(commission_amount) FILTER(WHERE status='approved'),0)::numeric(12,2) approved_commission,COALESCE(SUM(commission_amount) FILTER(WHERE status IN ('pending','processing')),0)::numeric(12,2) pending_commission,COUNT(*)::int orders FROM affiliate_events");const approved=Number(r.rows[0].approved_commission);res.json({...r.rows[0],split:{owner1:(approved/2).toFixed(2),owner2:(approved/2).toFixed(2),rule:'50/50 sobre comissão aprovada'}})}));
+app.get("/api/affiliate/summary",asyncRoute(async(_req,res)=>{await ensureAffiliateOrdersColumn();const r=await query("SELECT COALESCE(SUM(gross_amount),0)::numeric(12,2) gross,COALESCE(SUM(commission_amount) FILTER(WHERE status='approved'),0)::numeric(12,2) approved_commission,COALESCE(SUM(commission_amount) FILTER(WHERE status IN ('pending','processing')),0)::numeric(12,2) pending_commission,COALESCE(SUM(orders_count),0)::int orders FROM affiliate_events");const approved=Number(r.rows[0].approved_commission);res.json({...r.rows[0],split:{owner1:(approved/2).toFixed(2),owner2:(approved/2).toFixed(2),rule:'50/50 sobre comissão aprovada'}})}));
 app.get("/api/affiliate/events",asyncRoute(async(_req,res)=>res.json((await query("SELECT e.*,a.owner_label FROM affiliate_events e LEFT JOIN affiliate_accounts a ON a.id=e.affiliate_account_id ORDER BY imported_at DESC LIMIT 500")).rows)));
 app.get("/api/publications",asyncRoute(async(_req,res)=>res.json((await query("SELECT p.*,o.title,g.name group_name FROM publications p JOIN offers o ON o.id=p.offer_id JOIN publication_groups g ON g.id=p.group_id ORDER BY p.created_at DESC LIMIT 200")).rows)));
 app.post("/api/publications/queue",asyncRoute(async(req,res)=>{
@@ -276,7 +356,7 @@ app.post("/webhooks/mercadolivre",asyncRoute(async(req,res)=>{
 app.post("/api/shopee/test",asyncRoute(async(_req,res)=>{try{const {testShopeeConnection}=await import("./collectors/shopee/index.js");res.json(await testShopeeConnection());}catch(error){res.status(502).json({connected:false,message:error.message,checkedAt:new Date().toISOString()});}}));
 app.post("/api/scan",asyncRoute(async(_req,res)=>{const result=await runScan();if(result.status==="already_running")return res.status(409).json({error:"Já existe uma varredura em andamento."});res.json(result);}));
 app.post("/api/evaluate",asyncRoute(async(req,res)=>{const q=await getSetting("qualification",{});res.json(scoreDeal(req.body,q));}));
-app.use((err,_req,res,_next)=>{console.error(err);res.status(500).json({error:process.env.NODE_ENV==="production"?"Erro interno do servidor":err.message});});
+app.use((err,_req,res,_next)=>{console.error(err);const dbDown=["ECONNREFUSED","ENOTFOUND","ETIMEDOUT","57P03"].includes(err.code)||err instanceof AggregateError;res.status(dbDown?503:500).json({error:dbDown?"Banco de dados indisponível. Verifique se o Postgres está rodando e DATABASE_URL está correta.":process.env.NODE_ENV==="production"?"Erro interno do servidor":err.message||"Erro interno do servidor"});});
 const server=app.listen(config.port,()=>console.log(`Garimpo Pro em http://localhost:${config.port}`));
 whatsappClient.restoreSavedWhatsAppSession()
   .then(status => console.log(`[WhatsApp] Estado após restauração automática: ${status.status}`))

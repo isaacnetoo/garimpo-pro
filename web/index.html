@@ -83,8 +83,8 @@
         </nav>
 
         <div class="sidefoot">
-            <b>● Sistema em preparação</b>
-            <small>Integrações não conectadas</small>
+            <b id="sidefoot-status">● Verificando sistema</b>
+            <small id="sidefoot-detail">Consultando integrações…</small>
 
             <hr>
 
@@ -120,26 +120,13 @@
                 </div>
 
                 <select id="overview-period" aria-label="Período do painel">
-                    <option>Últimos 30 dias</option>
-                    <option>Hoje</option>
-                    <option>Últimos 7 dias</option>
-                    <option>Este mês</option>
+                    <option value="30d" selected>Últimos 30 dias</option>
+                    <option value="hoje">Hoje</option>
+                    <option value="7d">Últimos 7 dias</option>
+                    <option value="mes">Este mês</option>
                 </select>
             </div>
 
-            <div class="notice">
-                ⓘ
-                <div>
-                    <b>Ambiente de demonstração</b>
-                    <small>
-                        Os números são ilustrativos. Conecte as contas de afiliado para carregar dados reais.
-                    </small>
-                </div>
-
-                <button data-go="integrations">
-                    Configurar integrações →
-                </button>
-            </div>
 
             <h2>Desempenho comercial</h2>
 
@@ -151,26 +138,26 @@
 
                 <article>
                     <small>Vendas atribuídas</small>
-                    <b>R$ 18.492,70</b>
-                    <em>↑ 12,8% vs. período anterior</em>
+                    <b id="kpi-gross">—</b>
+                    <em id="kpi-gross-detail">Shopee + Mercado Livre</em>
                 </article>
 
                 <article>
-                    <small>Comissão estimada</small>
-                    <b>R$ 1.284,36</b>
-                    <em>↑ 8,4% vs. período anterior</em>
+                    <small>Comissão</small>
+                    <b id="kpi-commission">—</b>
+                    <em id="kpi-commission-detail">Shopee + Mercado Livre</em>
                 </article>
 
                 <article>
                     <small>Pedidos atribuídos</small>
-                    <b>246</b>
-                    <em>↑ 16,2% vs. período anterior</em>
+                    <b id="kpi-orders">—</b>
+                    <em id="kpi-orders-detail">Shopee + Mercado Livre</em>
                 </article>
 
                 <article>
-                    <small>Cliques nos links</small>
-                    <b>12.840</b>
-                    <em class="down">↓ 2,1% vs. período anterior</em>
+                    <small>Publicações enviadas</small>
+                    <b id="kpi-published">—</b>
+                    <em id="kpi-published-detail">Grupos de WhatsApp</em>
                 </article>
 
             </div>
@@ -181,25 +168,21 @@
 
                     <div class="panelhead">
                         <div>
-                            <h3>Vendas e comissões</h3>
+                            <h3>Ofertas e publicações</h3>
                             <small>Evolução diária no período selecionado</small>
                         </div>
 
-                        <span>● Vendas　● Comissão</span>
+                        <span>● Qualificadas　● Publicadas</span>
                     </div>
 
-                    <b class="big">R$ 18.492,70</b>
+                    <b class="big" id="chart-total">—</b>
 
-                    <small>em vendas atribuídas</small>
+                    <small id="chart-total-label">ofertas qualificadas no período</small>
 
                     <canvas id="chart" height="150"></canvas>
 
-                    <div class="axis">
-                        01 Jun
-                        <span>07 Jun</span>
-                        <span>14 Jun</span>
-                        <span>21 Jun</span>
-                        <span>30 Jun</span>
+                    <div class="axis" id="chart-axis">
+                        <span>—</span>
                     </div>
 
                 </article>
@@ -214,10 +197,10 @@
 
                         <div>
                             <strong>Shopee</strong>
-                            <small>Não conectada</small>
+                            <small id="overview-shopee-detail">—</small>
                         </div>
 
-                        <em>Pendente</em>
+                        <em id="overview-shopee-status">—</em>
                     </div>
 
                     <div class="platform">
@@ -225,15 +208,14 @@
 
                         <div>
                             <strong>Mercado Livre</strong>
-                            <small>Não conectado</small>
+                            <small id="overview-ml-detail">—</small>
                         </div>
 
-                        <em>Pendente</em>
+                        <em id="overview-ml-status">—</em>
                     </div>
 
-                    <div class="empty">
-                        Sem dados sincronizados.<br>
-                        Conecte suas contas para visualizar resultados.
+                    <div class="empty" id="overview-marketplaces-note">
+                        Vendas e comissões somam Shopee + Mercado Livre no período.
                     </div>
 
                 </article>
@@ -249,20 +231,20 @@
 
                     <div class="line">
                         ⌕　<b>Garimpo de ofertas</b>
-                        <small>Próxima varredura conforme configuração</small>
-                        <strong>—</strong>
+                        <small id="activity-scan-detail">Última varredura: —</small>
+                        <strong id="activity-scan">—</strong>
                     </div>
 
                     <div class="line">
                         ⌁　<b>Fontes externas</b>
-                        <small>Conectores aguardando configuração</small>
-                        <strong>0</strong>
+                        <small id="activity-sources-detail">Fontes ativas</small>
+                        <strong id="activity-sources">—</strong>
                     </div>
 
                     <div class="line">
                         ↗　<b>Publicações</b>
-                        <small>Nenhum grupo conectado</small>
-                        <strong>0</strong>
+                        <small id="activity-groups-detail">Grupos ativos</small>
+                        <strong id="activity-groups">—</strong>
                     </div>
 
                 </article>
@@ -274,27 +256,44 @@
 
                     <div class="line">
                         Nota mínima
-                        <strong>4,5 ★</strong>
+                        <strong id="quality-rating">—</strong>
                     </div>
 
                     <div class="line">
                         Avaliações mínimas
-                        <strong>20</strong>
+                        <strong id="quality-reviews">—</strong>
                     </div>
 
                     <div class="line">
                         Pontuação mínima
-                        <strong>75 / 100</strong>
+                        <strong id="quality-score">—</strong>
                     </div>
 
                     <div class="line">
-                        Frequência de busca
-                        <strong>A cada 1 hora</strong>
+                        Ofertas no período
+                        <strong id="quality-offers">—</strong>
                     </div>
 
                 </article>
 
             </div>
+
+            <article class="panel">
+                <h3>Lançar resultado do mês</h3>
+                <p class="sub">Informe os totais reais de cada marketplace. Lançar de novo o mesmo mês atualiza os valores, sem duplicar.</p>
+                <div class="setting">Plataforma
+                    <select id="manual-platform" aria-label="Plataforma do lançamento">
+                        <option value="shopee">Shopee</option>
+                        <option value="mercado_livre">Mercado Livre</option>
+                    </select>
+                </div>
+                <div class="setting">Mês <input type="month" id="manual-month" aria-label="Mês do lançamento"></div>
+                <div class="setting">Vendas no mês (R$) <input type="number" id="manual-gross" min="0" step="0.01" placeholder="0,00" aria-label="Vendas no mês"></div>
+                <div class="setting">Comissão no mês (R$) <input type="number" id="manual-commission" min="0" step="0.01" placeholder="0,00" aria-label="Comissão no mês"></div>
+                <div class="setting">Pedidos no mês <input type="number" id="manual-orders" min="0" step="1" placeholder="0" aria-label="Pedidos no mês"></div>
+                <button class="primary" id="manual-save" type="button">Salvar lançamento</button>
+                <p id="manual-result" class="sub" role="status" aria-live="polite"></p>
+            </article>
 
         </section>
 

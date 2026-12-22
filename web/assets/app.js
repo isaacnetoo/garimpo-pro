@@ -32,9 +32,7 @@ $$('[data-go]').forEach(x => x.onclick = () => go(x.dataset.go));
 $('#menu').onclick = () => $('#sidebar').classList.toggle('open');
 
 // Ações de interface que ainda dependem de integrações externas.
-$('#overview-period')?.addEventListener('change', event => {
-  banner(`Período selecionado: ${event.target.value}. Os indicadores demonstrativos desta tela não mudam até a integração de vendas ser liberada.`);
-});
+$('#overview-period')?.addEventListener('change', () => loadOverview());
 
 $('#sync-sales')?.addEventListener('click', () => {
   banner('Sincronização indisponível: as integrações de vendas e comissões da Shopee e do Mercado Livre ainda aguardam liberação de API.');
@@ -88,26 +86,81 @@ function banner(message, ok = false) {
   el.style.color = ok ? '#176b45' : '#8a5700';
 }
 
-async function loadStatus() {
+const fmtMoney = value => Number.isFinite(Number(value))
+  ? Number(value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  : '—';
+const fmtInt = value => Number.isFinite(Number(value)) ? Number(value).toLocaleString('pt-BR') : '—';
+const setText = (selector, text) => { const el = $(selector); if (el) el.textContent = text; };
+const changeText = change => change == null ? '' : ` · ${change >= 0 ? '↑' : '↓'} ${Math.abs(change).toLocaleString('pt-BR')}% vs. período anterior`;
+let overviewSeries = [];
+
+async function loadOverview() {
+  const period = $('#overview-period')?.value || '30d';
   try {
-    const [health, dash] = await Promise.all([
+    const [health, dash, settings] = await Promise.all([
       api('/health'),
-      api('/api/dashboard')
+      api(`/api/dashboard?period=${encodeURIComponent(period)}`),
+      api('/api/settings').catch(() => ({}))
     ]);
+    const a = dash.affiliate || {};
+    const by = a.byPlatform || {};
+    const shopee = by.shopee || {};
+    const ml = by.mercado_livre || {};
+    const hasAffiliate = (a.grossAmount || 0) > 0 || (a.commissionAmount || 0) > 0 || (a.orders || 0) > 0;
 
-    banner(
-      `API conectada · PostgreSQL conectado · Ofertas qualificadas: ${
-        (dash.totals.find(x => x.status === 'qualified') || {}).total || 0
-      } · Grupos ativos: ${dash.groups.active} · Fontes ativas: ${dash.sources.active}`,
-      true
-    );
+    setText('#kpi-gross', hasAffiliate ? fmtMoney(a.grossAmount) : '—');
+    setText('#kpi-gross-detail', `Shopee ${fmtMoney(shopee.grossAmount || 0)} · ML ${fmtMoney(ml.grossAmount || 0)}${changeText(dash.changes?.grossAmount)}`);
+    setText('#kpi-commission', hasAffiliate ? fmtMoney(a.commissionAmount) : '—');
+    setText('#kpi-commission-detail', `Shopee ${fmtMoney(shopee.commissionAmount || 0)} · ML ${fmtMoney(ml.commissionAmount || 0)}${changeText(dash.changes?.commissionAmount)}`);
+    setText('#kpi-orders', hasAffiliate ? fmtInt(a.orders) : '—');
+    setText('#kpi-orders-detail', `Shopee ${fmtInt(shopee.orders || 0)} · ML ${fmtInt(ml.orders || 0)}${changeText(dash.changes?.orders)}`);
+    setText('#kpi-published', fmtInt(dash.publications?.published ?? 0));
+    setText('#kpi-published-detail', `${fmtInt(dash.groups?.active ?? 0)} grupo(s) ativo(s)${changeText(dash.changes?.published)}`);
 
+    overviewSeries = Array.isArray(dash.series) ? dash.series : [];
+    setText('#chart-total', fmtInt(dash.offers?.qualified ?? 0));
+    setText('#chart-total-label', `ofertas qualificadas · ${dash.periodLabel || ''}`);
+    const axis = $('#chart-axis');
+    if (axis && overviewSeries.length) {
+      const picks = [0, Math.floor((overviewSeries.length - 1) / 3), Math.floor(2 * (overviewSeries.length - 1) / 3), overviewSeries.length - 1];
+      axis.innerHTML = [...new Set(picks)].map(i => {
+        const [y, m, d] = String(overviewSeries[i].day).split('-');
+        return `<span>${d}/${m}</span>`;
+      }).join('');
+    }
+    draw();
+
+    const integrations = health.integrations || {};
+    const statusLabel = value => ({ enabled: 'Ativa', configured: 'Configurada', waiting_credentials: 'Aguardando credenciais', disabled: 'Desativada', pending_provider: 'Pendente' })[value] || '—';
+    setText('#overview-shopee-status', statusLabel(integrations.shopee));
+    setText('#overview-shopee-detail', `${fmtInt(dash.offers?.byPlatform?.shopee?.found ?? 0)} ofertas encontradas no período`);
+    setText('#overview-ml-status', statusLabel(integrations.mercado_livre));
+    setText('#overview-ml-detail', `${fmtInt(dash.offers?.byPlatform?.mercado_livre?.found ?? 0)} ofertas encontradas no período`);
+
+    const scan = dash.lastScan;
+    setText('#activity-scan', scan ? fmtInt(scan.products_found) : '—');
+    setText('#activity-scan-detail', scan
+      ? `Última varredura ${new Date(scan.started_at).toLocaleString('pt-BR')} · ${fmtInt(scan.products_qualified)} qualificadas · ${fmtInt(scan.products_rejected)} rejeitadas`
+      : 'Nenhuma varredura registrada');
+    setText('#activity-sources', fmtInt(dash.sources?.active ?? 0));
+    setText('#activity-sources-detail', `${fmtInt(dash.sources?.total ?? 0)} fonte(s) cadastrada(s)`);
+    setText('#activity-groups', fmtInt(dash.groups?.active ?? 0));
+    setText('#activity-groups-detail', `${fmtInt(dash.publications?.published ?? 0)} publicação(ões) enviada(s) no período`);
+
+    const q = settings.qualification || {};
+    setText('#quality-rating', q.minRating == null ? '—' : `${Number(q.minRating).toLocaleString('pt-BR')} ★`);
+    setText('#quality-reviews', q.minReviews == null ? '—' : fmtInt(q.minReviews));
+    setText('#quality-score', q.minScore == null ? '—' : `${fmtInt(q.minScore)} / 100`);
+    setText('#quality-offers', `${fmtInt(dash.offers?.qualified ?? 0)} qualificadas · ${fmtInt(dash.offers?.rejected ?? 0)} rejeitadas`);
+
+    setText('#sidefoot-status', '● Sistema conectado');
+    setText('#sidefoot-detail', `Shopee: ${statusLabel(integrations.shopee)} · ML: ${statusLabel(integrations.mercado_livre)} · WhatsApp: ${statusLabel(integrations.whatsapp)}`);
+    banner(`API conectada · PostgreSQL conectado · ${dash.periodLabel}: ${fmtInt(dash.offers?.qualified ?? 0)} ofertas qualificadas · Grupos ativos: ${dash.groups.active} · Fontes ativas: ${dash.sources.active}`, true);
   } catch (e) {
-    banner(
-      `Backend indisponível: ${e.message}. Inicie PostgreSQL e execute npm run dev.`
-    );
+    banner(`Backend indisponível: ${e.message}. Inicie PostgreSQL e execute npm run dev.`);
   }
 }
+const loadStatus = loadOverview;
 
 async function loadSettings() {
   try {
@@ -197,21 +250,17 @@ $('#save').onclick = async () => {
   }
 };
 
-// GRÁFICO
+// GRÁFICO — série diária real de ofertas qualificadas e publicações enviadas.
 const c = $('#chart');
 
 function draw() {
   if (!c) return;
-
   let w = c.clientWidth;
   let d = window.devicePixelRatio || 1;
-
   c.width = w * d;
   c.height = 150 * d;
-
   let x = c.getContext('2d');
   x.scale(d, d);
-
   for (let i = 0; i < 4; i++) {
     x.beginPath();
     x.moveTo(0, 10 + i * 40);
@@ -219,26 +268,19 @@ function draw() {
     x.strokeStyle = '#efedf3';
     x.stroke();
   }
-
+  const series = overviewSeries;
+  if (!series.length) return;
+  const max = Math.max(1, ...series.flatMap(day => [Number(day.qualified || 0), Number(day.published || 0)]));
   [
-    [
-      [42,49,45,60,54,69,63,73,66,83,77,92,81,89,72,85,96,86,103,92,110,98,119,108,125,111,128,119,136,124],
-      '#6246a2'
-    ],
-    [
-      [23,29,25,34,31,38,36,42,38,47,43,51,47,54,42,49,57,51,62,55,66,57,70,64,74,67,76,71,81,74],
-      '#80cbb0'
-    ]
+    [series.map(day => Number(day.qualified || 0)), '#6246a2'],
+    [series.map(day => Number(day.published || 0)), '#80cbb0']
   ].forEach(([v, col]) => {
     x.beginPath();
-
     v.forEach((n, i) => {
-      let px = i / (v.length - 1) * w;
-      let py = 140 - n * .9;
-
+      let px = v.length === 1 ? w / 2 : i / (v.length - 1) * w;
+      let py = 140 - (n / max) * 125;
       i ? x.lineTo(px, py) : x.moveTo(px, py);
     });
-
     x.strokeStyle = col;
     x.lineWidth = 2.4;
     x.lineJoin = 'round';
@@ -246,7 +288,6 @@ function draw() {
   });
 }
 
-draw();
 window.onresize = draw;
 
 loadStatus();
@@ -729,3 +770,38 @@ async function runManualScan() {
   }
 }
 $('#run-scan-button')?.addEventListener('click', runManualScan);
+
+
+// Lançamento manual mensal (Shopee / Mercado Livre)
+(() => {
+  const monthInput = $('#manual-month');
+  if (monthInput && !monthInput.value) {
+    const now = new Date();
+    monthInput.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  }
+  $('#manual-save')?.addEventListener('click', async () => {
+    const button = $('#manual-save');
+    const result = $('#manual-result');
+    const payload = {
+      platform: $('#manual-platform')?.value,
+      month: monthInput?.value,
+      gross_amount: Number($('#manual-gross')?.value),
+      commission_amount: Number($('#manual-commission')?.value),
+      orders_count: Number($('#manual-orders')?.value)
+    };
+    if (!payload.month || !Number.isFinite(payload.gross_amount) || !Number.isFinite(payload.commission_amount) || !Number.isInteger(payload.orders_count)) {
+      if (result) result.textContent = 'Preencha mês, vendas, comissão e pedidos.';
+      return;
+    }
+    button.disabled = true;
+    try {
+      await api('/api/affiliate/manual', { method: 'POST', body: JSON.stringify(payload) });
+      if (result) result.textContent = `Lançamento salvo: ${payload.platform === 'shopee' ? 'Shopee' : 'Mercado Livre'} · ${payload.month}. A Visão geral já soma os dois marketplaces.`;
+      await loadOverview();
+    } catch (error) {
+      if (result) result.textContent = `Não foi possível salvar: ${error.message}`;
+    } finally {
+      button.disabled = false;
+    }
+  });
+})();
