@@ -1,5 +1,6 @@
-import whatsapp from 'whatsapp-web.js';
-import QRCode from 'qrcode';
+// whatsapp-web.js (e o Puppeteer que ele arrasta) só é carregado quando o
+// Isaac clica em Conectar: no boot do painel isso economiza RAM do Node e
+// garante que nenhum Chrome suba sem demanda explícita.
 import { createWriteStream, existsSync, readdirSync } from 'node:fs';
 import { mkdir, access } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -8,7 +9,6 @@ import { fileURLToPath } from 'node:url';
 import { PostgresWhatsAppSessionStore } from './postgres-session-store.js';
 import { getSetting, setSetting } from '../../services/settings-service.js';
 
-const { Client, LocalAuth, RemoteAuth } = whatsapp;
 export const WHATSAPP_CLIENT_ID = 'garimpo-pro';
 export const WHATSAPP_REMOTE_SESSION_NAME = `RemoteAuth-${WHATSAPP_CLIENT_ID}`;
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../');
@@ -83,6 +83,43 @@ export function resolveChromeExecutablePath() {
     }
   }
   return undefined;
+}
+
+
+// Flags enxutas para o Chrome caber nos 512MB do Render free ao lado do Node.
+// --single-process NÃO entra por padrão: com whatsapp-web.js ele é instável
+// (crash do renderer derruba o navegador inteiro e a sessão junto); fica
+// como opt-in via WHATSAPP_CHROME_SINGLE_PROCESS=true para quem quiser testar.
+export function chromeLaunchArgs() {
+  const args = [
+    '--no-sandbox',
+    '--disable-setuid-sandbox',
+    '--disable-dev-shm-usage',
+    '--no-zygote',
+    '--disable-gpu',
+    '--disable-software-rasterizer',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-extensions',
+    '--disable-default-apps',
+    '--disable-background-networking',
+    '--disable-component-update',
+    '--disable-sync',
+    '--disable-translate',
+    '--disable-domain-reliability',
+    '--mute-audio',
+    '--renderer-process-limit=1',
+    '--disk-cache-size=33554432',
+    '--media-cache-size=16777216',
+    '--js-flags=--max-old-space-size=128',
+    '--disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication,CertificateTransparencyComponentUpdater'
+  ];
+  if (process.env.WHATSAPP_CHROME_SINGLE_PROCESS === 'true') args.push('--single-process');
+  return args;
+}
+
+export function whatsappAutostartEnabled() {
+  return process.env.WHATSAPP_AUTOSTART === 'true';
 }
 
 let client;
@@ -252,7 +289,11 @@ export async function restoreSavedWhatsAppSession() {
       state.sessionPersisted = true;
       const meta = await store.metadata(WHATSAPP_REMOTE_SESSION_NAME).catch(() => null);
       if (meta) state.sessionSavedAt = meta.updatedAt;
-      console.log('[WhatsApp] Sessão salva no Postgres; restaurando sem QR.');
+      if (!whatsappAutostartEnabled()) {
+        console.log('[WhatsApp] Sessão salva no Postgres; Chrome NÃO iniciado no boot (WHATSAPP_AUTOSTART!=true). Conecte pelo painel para restaurar sem QR.');
+        return { ...whatsappStatus(), sessionFound: true };
+      }
+      console.log('[WhatsApp] Sessão salva no Postgres; restaurando sem QR (WHATSAPP_AUTOSTART=true).');
       return connectWhatsApp();
     }
   }
@@ -264,6 +305,10 @@ export async function restoreSavedWhatsAppSession() {
   for (const candidate of [...new Set(candidates)]) {
     if (await pathHasSession(candidate)) {
       WHATSAPP_SESSION_PATH = candidate;
+      if (!whatsappAutostartEnabled()) {
+        console.log('[WhatsApp] Sessão local encontrada; Chrome NÃO iniciado no boot. Conecte pelo painel.');
+        return { ...whatsappStatus(), sessionFound: true };
+      }
       console.log(`[WhatsApp] Sessão local encontrada; restaurando de ${candidate}`);
       return connectWhatsApp();
     }
@@ -293,13 +338,13 @@ export async function whatsappStatusDetailed() {
 function scheduleReconnect(reason) {
   if (manualDisconnect || reconnectTimer) return;
   if (!state.sessionPersisted && state.sessionStore !== 'postgres') return;
-  const maxAttempts = Math.max(1, Number(process.env.WHATSAPP_RECONNECT_MAX_ATTEMPTS || 10));
+  const maxAttempts = Math.max(1, Number(process.env.WHATSAPP_RECONNECT_MAX_ATTEMPTS || 3));
   if (state.reconnectAttempts >= maxAttempts) {
     console.warn('[WhatsApp] Limite de reconexões automáticas atingido; conecte manualmente pelo painel.');
     return;
   }
   state.reconnectAttempts += 1;
-  const delayMs = Math.min(30_000 * 2 ** (state.reconnectAttempts - 1), 15 * 60_000);
+  const delayMs = Math.min(60_000 * 2 ** (state.reconnectAttempts - 1), 15 * 60_000);
   state.nextReconnectAt = new Date(Date.now() + delayMs).toISOString();
   console.warn(`[WhatsApp] Reconectando em ${Math.round(delayMs / 1000)}s (tentativa ${state.reconnectAttempts}/${maxAttempts}) após: ${reason}`);
   reconnectTimer = setTimeout(() => {
@@ -313,9 +358,19 @@ function scheduleReconnect(reason) {
   reconnectTimer.unref?.();
 }
 
+function destroyClient(instance) {
+  if (client === instance) client = null;
+  Promise.resolve(instance?.destroy?.()).catch(() => {});
+}
+
 export async function connectWhatsApp() {
   if (state.status === 'ready') return whatsappStatus();
   if (startPromise) return startPromise;
+  // initialize() pode resolver antes do 'ready' (QR/autenticação assíncronos):
+  // sem este guard, clicar Conectar de novo subiria um segundo Chrome.
+  if (client && ['starting', 'qr', 'authenticated'].includes(state.status)) {
+    return whatsappStatus();
+  }
   manualDisconnect = false;
   if (reconnectTimer) {
     clearTimeout(reconnectTimer);
@@ -325,15 +380,19 @@ export async function connectWhatsApp() {
 
   startPromise = (async () => {
     state = { ...state, status: 'starting', qr: null, lastError: null };
+    const { Client, LocalAuth, RemoteAuth } = (await import('whatsapp-web.js')).default;
     const workingPath = await resolveWorkingPath();
     const store = await createPostgresStore(workingPath);
 
     let authStrategy;
     if (store) {
       await seedPostgresStoreFromLocalSession(store, workingPath);
+      // Backup zipa IndexedDB/LocalStorage e grava no Postgres: a cada 5min
+      // isso disputava RAM/CPU com o Chrome e ajudava o OOM no free.
+      // Padrão 30min, piso de 5min mesmo se o ambiente pedir menos.
       const backupSyncIntervalMs = Math.max(
-        60_000,
-        Number(process.env.WHATSAPP_SESSION_BACKUP_MS || 5 * 60_000)
+        5 * 60_000,
+        Number(process.env.WHATSAPP_SESSION_BACKUP_MS || 30 * 60_000)
       );
       authStrategy = new RemoteAuth({
         clientId: WHATSAPP_CLIENT_ID,
@@ -359,20 +418,17 @@ export async function connectWhatsApp() {
       puppeteer: {
         headless: true,
         executablePath: resolveChromeExecutablePath(),
-        args: [
-          '--no-sandbox',
-          '--disable-setuid-sandbox',
-          '--disable-dev-shm-usage',
-          '--disable-gpu',
-          '--no-first-run'
-        ]
+        defaultViewport: { width: 800, height: 600, deviceScaleFactor: 1 },
+        args: chromeLaunchArgs()
       },
       takeoverOnConflict: true,
       takeoverTimeoutMs: 0
     });
 
+    const currentClient = client;
     client.on('qr', async qr => {
       try {
+        const QRCode = (await import('qrcode')).default;
         state.qr = await QRCode.toDataURL(qr);
         state.status = 'qr';
         state.sessionPersisted = false;
@@ -410,6 +466,7 @@ export async function connectWhatsApp() {
       state.lastError = String(msg);
       console.error('[WhatsApp] Falha ao restaurar autenticação:', state.lastError);
       persistWhatsAppStatus();
+      destroyClient(currentClient);
     });
     client.on('disconnected', reason => {
       const wasReady = state.status === 'ready' || state.status === 'authenticated';
@@ -418,6 +475,9 @@ export async function connectWhatsApp() {
       console.warn('[WhatsApp] Sessão desconectada:', state.lastError);
       persistWhatsAppStatus();
       const loggedOut = /logout/i.test(state.lastError);
+      // Sem destruir, o Chrome antigo fica vivo e cada reconexão soma outro
+      // processo até o OOM matar o serviço inteiro (painel junto).
+      destroyClient(currentClient);
       if (wasReady && !loggedOut) scheduleReconnect(state.lastError);
     });
 
@@ -428,6 +488,7 @@ export async function connectWhatsApp() {
       state.status = 'error';
       state.lastError = error.message;
       persistWhatsAppStatus();
+      if (client) destroyClient(client);
       throw error;
     }
   })().finally(() => {

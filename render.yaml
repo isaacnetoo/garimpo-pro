@@ -9,6 +9,9 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      # Teto do heap do Node: força GC cedo e deixa RAM pro Chrome nos 512MB do free.
+      - key: NODE_OPTIONS
+        value: --max-old-space-size=256
       - key: DATABASE_URL
         fromDatabase:
           name: garimpo-pro-db
@@ -43,6 +46,12 @@ services:
         value: "false"
       - key: WHATSAPP_SESSION_STORE
         value: postgres
+      # Chrome só sobe quando o Isaac clica em Conectar no painel; autostart
+      # no boot causava OOM em loop e derrubava o painel junto.
+      - key: WHATSAPP_AUTOSTART
+        value: "false"
+      - key: WHATSAPP_SESSION_BACKUP_MS
+        value: "1800000"
       - key: WHATSAPP_SESSION_PATH
         value: /opt/render/project/src/.wwebjs_auth
       - key: SCAN_CRON
