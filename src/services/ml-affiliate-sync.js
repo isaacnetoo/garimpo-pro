@@ -2,15 +2,15 @@ import { query } from "../db.js";
 
 // Leitura do painel de afiliados do Mercado Livre logado (sessão do usuário).
 //
-// NÃO existe API pública oficial de relatório de afiliado do ML. O único
-// endpoint interno conhecido publicamente é o de geração de link
-// (POST /affiliate-program/api/v2/affiliates/createLink, referer
-// /afiliados/linkbuilder). Para vendas/comissão, este serviço sonda os
-// endpoints candidatos abaixo, sob a mesma base, com o cookie de sessão
-// do próprio usuário (variável MELI_AFFILIATE_COOKIE — nunca hardcoded,
-// nunca logado). Se o painel usar outra rota, defina
-// MELI_AFFILIATE_REPORT_URL com a URL exata vista no DevTools (Network)
-// ao abrir a tela de vendas/comissões da Central de Afiliados.
+// NÃO existe API pública oficial de relatório de afiliado do ML.
+// Endpoint real do painel confirmado no DevTools (2026-12-22):
+// GET /affiliate-program/api/dashboard/ganancias?metric_tab=general
+//     &type=GENERAL&filter_time_range=<inicio>--<fim>  (datas -03:00)
+// Na mesma base existem general, categories-products e orders-cancelled.
+// Este serviço usa ganancias como principal (um pedido por mês, últimos
+// 3 meses ≈ 90 dias), com o cookie de sessão do próprio usuário
+// (variável MELI_AFFILIATE_COOKIE — nunca hardcoded, nunca logado).
+// Candidatos antigos e MELI_AFFILIATE_REPORT_URL seguem como fallback.
 //
 // Risco assumido pelo usuário: uso não oficial da sessão; pode quebrar
 // quando o ML mudar o painel e pode gerar atrito com os termos da conta.
@@ -27,7 +27,8 @@ const CANDIDATES = [
   "https://www.mercadolivre.com.br/affiliate-program/api/v1/affiliates/sales",
   "https://www.mercadolivre.com.br/afiliados/api/sales"
 ];
-const REFERER = "https://www.mercadolivre.com.br/afiliados";
+const DASHBOARD_BASE = "https://www.mercadolivre.com.br/affiliate-program/api/dashboard";
+const REFERER = "https://www.mercadolivre.com.br/afiliados/dashboard";
 const TIMEOUT_MS = 20000;
 
 let syncInProgress = false;
@@ -117,6 +118,60 @@ export function normalizeSale(node) {
   };
 }
 
+
+const AGG_COMMISSION_KEYS = ["ganho_estimado","ganhoEstimado","estimated_earnings","estimatedEarnings","total_earnings","totalEarnings","ganancias","earnings","commission","total_commission","totalCommission","comissao","amount"];
+const AGG_GROSS_KEYS = ["vendas_estimadas","vendasEstimadas","estimated_sales","estimatedSales","vendas_brutas","gross_sales","grossSales","total_sales","totalSales"];
+const AGG_ORDERS_KEYS = ["ordens_estimadas","estimated_orders","estimatedOrders","orders","orders_count","pedidos","total_orders"];
+
+// Agregado do período: procura o valor mais raso (menor profundidade)
+// entre as chaves conhecidas, pra não somar pai+filho do breakdown.
+function shallowPick(node, keys, depth = 0, best = null) {
+  if (!node || depth > 6 || typeof node !== "object") return best;
+  if (!Array.isArray(node)) {
+    const v = pick(node, keys);
+    if (v !== undefined && typeof v !== "object" && num(v) !== 0 && (!best || depth < best.depth)) {
+      best = { value: num(v), depth };
+    }
+  }
+  for (const value of Object.values(node)) best = shallowPick(value, keys, depth + 1, best);
+  return best;
+}
+
+export function extractAggregate(data) {
+  const commission = shallowPick(data, AGG_COMMISSION_KEYS);
+  if (!commission) return null;
+  const gross = shallowPick(data, AGG_GROSS_KEYS);
+  const orders = shallowPick(data, AGG_ORDERS_KEYS);
+  return {
+    commissionAmount: Number(commission.value.toFixed(2)),
+    grossAmount: gross ? Number(gross.value.toFixed(2)) : 0,
+    ordersCount: orders ? Math.max(0, Math.round(orders.value)) : 0
+  };
+}
+
+// Janelas mensais (America/Sao_Paulo, -03:00): mês atual + 2 anteriores.
+// Agregado por mês é idempotente e soma certo nos KPIs; janela móvel de
+// 90 dias duplicaria a cada dia.
+export function monthWindows(now = new Date()) {
+  const sp = new Date(now.getTime() - 3 * 3600e3);
+  const windows = [];
+  for (let i = 2; i >= 0; i--) {
+    const start = new Date(Date.UTC(sp.getUTCFullYear(), sp.getUTCMonth() - i, 1));
+    const end = new Date(Date.UTC(sp.getUTCFullYear(), sp.getUTCMonth() - i + 1, 1));
+    const fmt = d => `${d.toISOString().slice(0, 10)}T00:00:00.000-03:00`;
+    windows.push({
+      month: start.toISOString().slice(0, 7),
+      range: `${fmt(start)}--${fmt(end)}`,
+      occurredAt: `${start.toISOString().slice(0, 10)}T03:00:00.000Z`
+    });
+  }
+  return windows;
+}
+
+function gananciasUrl(range) {
+  return `${DASHBOARD_BASE}/ganancias?metric_tab=general&type=GENERAL&filter_time_range=${encodeURIComponent(range)}&_t=${Date.now()}`;
+}
+
 async function fetchCandidate(url, cookieHeader) {
   const csrf = csrfFrom(cookieHeader);
   const res = await fetch(url, {
@@ -151,8 +206,37 @@ export async function syncMercadoLivreAffiliate({ cookie = process.env.MELI_AFFI
   syncInProgress = true;
   try {
     await ensureSchema();
-    const urls = reportUrl ? [reportUrl] : CANDIDATES;
+    const events = [];
     const tried = [];
+    if (!reportUrl) {
+      for (const win of monthWindows()) {
+        let result;
+        try { result = await fetchCandidate(gananciasUrl(win.range), cookieHeader); }
+        catch (error) { tried.push(`ganancias ${win.month} → rede (${error.name})`); continue; }
+        tried.push(`ganancias ${win.month} → HTTP ${result.status}`);
+        if (isAuthFailure(result)) {
+          throw new Error("Sessão expirada ou recusada pelo Mercado Livre: atualize o cookie (MELI_AFFILIATE_COOKIE) com uma sessão logada recente e tente de novo.");
+        }
+        if (result.status !== 200) continue;
+        let data;
+        try { data = JSON.parse(result.text); } catch { continue; }
+        const found = collectSales(data);
+        console.log(`[ML sync] ganancias ${win.month} HTTP 200; vendas reconhecidas: ${found.length}; chaves do topo: ${Array.isArray(data) ? "(array)" : Object.keys(data || {}).join(",")}`);
+        if (found.length) {
+          for (const node of found) { const e = normalizeSale(node); if (e) events.push(e); }
+        } else {
+          const agg = extractAggregate(data);
+          if (agg) events.push({
+            externalOrderId: `ml:ganancias:${win.month}`,
+            grossAmount: agg.grossAmount, commissionAmount: agg.commissionAmount,
+            ordersCount: agg.ordersCount, status: "pending", occurredAt: win.occurredAt,
+            raw: { aggregate_month: win.month }
+          });
+        }
+      }
+      if (events.length) return await persistEvents(events, "/affiliate-program/api/dashboard/ganancias");
+    }
+    const urls = reportUrl ? [reportUrl] : CANDIDATES;
     let sales = null;
     let usedUrl = null;
     for (const url of urls) {
@@ -177,31 +261,35 @@ export async function syncMercadoLivreAffiliate({ cookie = process.env.MELI_AFFI
     if (!sales) {
       throw new Error(`Nenhum endpoint candidato retornou vendas reconhecíveis (${tried.join("; ")}). Abra a Central de Afiliados logado, aba Network do DevTools, copie a URL da requisição de vendas/comissões e defina MELI_AFFILIATE_REPORT_URL.`);
     }
-    let synced = 0, grossTotal = 0, commissionTotal = 0;
-    const seen = new Set();
-    for (const node of sales) {
-      const event = normalizeSale(node);
-      if (!event || seen.has(event.externalOrderId)) continue;
-      seen.add(event.externalOrderId);
-      await query(
-        `INSERT INTO affiliate_events(platform,external_order_id,gross_amount,commission_amount,orders_count,status,occurred_at,raw_data)
-         VALUES('mercado_livre',$1,$2,$3,$4,$5,$6,$7)
-         ON CONFLICT(platform,external_order_id) WHERE external_order_id IS NOT NULL AND external_order_id NOT LIKE 'manual:%'
-         DO UPDATE SET gross_amount=EXCLUDED.gross_amount,commission_amount=EXCLUDED.commission_amount,
-           orders_count=EXCLUDED.orders_count,status=EXCLUDED.status,occurred_at=EXCLUDED.occurred_at,
-           raw_data=EXCLUDED.raw_data,imported_at=NOW()`,
-        [event.externalOrderId, event.grossAmount, event.commissionAmount, event.ordersCount,
-         event.status, event.occurredAt, JSON.stringify({ source: "ml_affiliate_panel", ...event.raw })]
-      );
-      synced++; grossTotal += event.grossAmount; commissionTotal += event.commissionAmount;
-    }
-    return {
-      status: "completed", platform: "mercado_livre", endpoint: new URL(usedUrl).pathname,
-      fetched: sales.length, synced,
-      grossAmount: Number(grossTotal.toFixed(2)), commissionAmount: Number(commissionTotal.toFixed(2)),
-      syncedAt: new Date().toISOString()
-    };
+    const listEvents = sales.map(normalizeSale).filter(Boolean);
+    return await persistEvents(listEvents, new URL(usedUrl).pathname, sales.length);
   } finally {
     syncInProgress = false;
   }
+}
+
+async function persistEvents(events, endpoint, fetched = events.length) {
+  let synced = 0, grossTotal = 0, commissionTotal = 0;
+  const seen = new Set();
+  for (const event of events) {
+    if (!event || seen.has(event.externalOrderId)) continue;
+    seen.add(event.externalOrderId);
+    await query(
+      `INSERT INTO affiliate_events(platform,external_order_id,gross_amount,commission_amount,orders_count,status,occurred_at,raw_data)
+       VALUES('mercado_livre',$1,$2,$3,$4,$5,$6,$7)
+       ON CONFLICT(platform,external_order_id) WHERE external_order_id IS NOT NULL AND external_order_id NOT LIKE 'manual:%'
+       DO UPDATE SET gross_amount=EXCLUDED.gross_amount,commission_amount=EXCLUDED.commission_amount,
+         orders_count=EXCLUDED.orders_count,status=EXCLUDED.status,occurred_at=EXCLUDED.occurred_at,
+         raw_data=EXCLUDED.raw_data,imported_at=NOW()`,
+      [event.externalOrderId, event.grossAmount, event.commissionAmount, event.ordersCount,
+       event.status, event.occurredAt, JSON.stringify({ source: "ml_affiliate_panel", ...event.raw })]
+    );
+    synced++; grossTotal += event.grossAmount; commissionTotal += event.commissionAmount;
+  }
+  return {
+    status: "completed", platform: "mercado_livre", endpoint,
+    fetched, synced,
+    grossAmount: Number(grossTotal.toFixed(2)), commissionAmount: Number(commissionTotal.toFixed(2)),
+    syncedAt: new Date().toISOString()
+  };
 }
