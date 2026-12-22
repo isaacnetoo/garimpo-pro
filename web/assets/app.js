@@ -119,8 +119,8 @@ async function loadOverview() {
     const ml = by.mercado_livre || {};
     const hasAffiliate = (a.grossAmount || 0) > 0 || (a.commissionAmount || 0) > 0 || (a.orders || 0) > 0;
 
-    setText('#kpi-gross', hasAffiliate ? fmtMoney(a.grossAmount) : '—');
-    setText('#kpi-gross-detail', `Shopee ${fmtMoney(shopee.grossAmount || 0)} · ML ${fmtMoney(ml.grossAmount || 0)}${changeText(dash.changes?.grossAmount)}`);
+    setText('#kpi-gross', (a.grossAmount || 0) > 0 ? fmtMoney(a.grossAmount) : '—');
+    setText('#kpi-gross-detail', `Shopee ${(shopee.grossAmount || 0) > 0 ? fmtMoney(shopee.grossAmount) : '—'} · ML ${(ml.grossAmount || 0) > 0 ? fmtMoney(ml.grossAmount) : '—'}${changeText(dash.changes?.grossAmount)}`);
     setText('#kpi-commission', hasAffiliate ? fmtMoney(a.commissionAmount) : '—');
     setText('#kpi-commission-detail', `Shopee ${fmtMoney(shopee.commissionAmount || 0)} · ML ${fmtMoney(ml.commissionAmount || 0)}${changeText(dash.changes?.commissionAmount)}`);
     setText('#kpi-orders', hasAffiliate ? fmtInt(a.orders) : '—');
@@ -193,13 +193,13 @@ async function loadSales() {
     const notice = $('#sales-empty-notice');
     if (notice) notice.style.display = hasEvents ? 'none' : '';
 
-    setText('#sales-gross', hasPeriod ? fmtMoney(a.grossAmount) : '—');
-    setText('#sales-gross-detail', `Shopee ${fmtMoney(shopee.grossAmount || 0)} · ML ${fmtMoney(ml.grossAmount || 0)} · ${dash.periodLabel || ''}`);
+    setText('#sales-gross', (a.grossAmount || 0) > 0 ? fmtMoney(a.grossAmount) : '—');
+    setText('#sales-gross-detail', `Shopee ${(shopee.grossAmount || 0) > 0 ? fmtMoney(shopee.grossAmount) : '—'} · ML ${(ml.grossAmount || 0) > 0 ? fmtMoney(ml.grossAmount) : '—'} · ${dash.periodLabel || ''}`);
     setText('#sales-commission', hasPeriod ? fmtMoney(a.commissionAmount) : '—');
     setText('#sales-commission-detail', `Shopee ${fmtMoney(shopee.commissionAmount || 0)} · ML ${fmtMoney(ml.commissionAmount || 0)} · aprovada ${fmtMoney(a.approvedCommission || 0)} · pendente ${fmtMoney(a.pendingCommission || 0)}`);
     setText('#sales-orders', hasPeriod ? fmtInt(a.orders) : '—');
     setText('#sales-orders-detail', `Shopee ${fmtInt(shopee.orders || 0)} · ML ${fmtInt(ml.orders || 0)} · ${dash.periodLabel || ''}`);
-    setText('#sales-ticket', hasPeriod && a.orders > 0 ? fmtMoney(a.grossAmount / a.orders) : '—');
+    setText('#sales-ticket', (a.grossAmount || 0) > 0 && a.orders > 0 ? fmtMoney(a.grossAmount / a.orders) : '—');
     setText('#sales-ticket-detail', 'Receita ÷ pedidos no período');
     setText('#sales-events-detail', hasEvents
       ? `${fmtInt(rows.length)} conversão(ões) mais recentes · Shopee sincroniza automático · ML por lançamento mensal`
@@ -221,7 +221,7 @@ async function loadSales() {
               <span class="offer-meta">${when ? new Date(when).toLocaleString('pt-BR') : '—'} · ${fmtInt(e.orders_count ?? 1)} pedido(s)</span>
             </div>
             <div class="offer-side">
-              <strong>${fmtMoney(e.gross_amount)}</strong>
+              <strong>${Number(e.gross_amount) > 0 ? fmtMoney(e.gross_amount) : '—'}</strong>
               <span class="offer-score">Comissão ${fmtMoney(e.commission_amount)}</span>
               <span class="offer-status ${e.status === 'approved' ? 'qualified' : e.status === 'cancelled' ? 'rejected' : 'monitoring'}">${statusLabel(e.status)}</span>
             </div>

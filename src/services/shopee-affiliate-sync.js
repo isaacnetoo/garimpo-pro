@@ -9,21 +9,18 @@ const PAGE_LIMIT = 500;
 const MAX_PAGES = 50;
 const WINDOW_DAYS = 89;
 
-// Campos ricos (pedidos/itens) com fallback para os campos mínimos conhecidos,
-// caso o schema da conta não exponha algum subcampo.
-const RICH_FIELDS = `nodes {
-  conversionId checkoutId purchaseTime clickTime conversionStatus
-  estimatedTotalCommission grossCommission cappedCommission totalBrandCommission
-  orders {
-    orderId orderStatus shopId shopName
-    items { itemId itemName itemPrice qty actualAmount itemTotalCommission }
-  }
-} pageInfo { scrollId hasNextPage }`;
-
-const MINIMAL_FIELDS = `nodes {
-  checkoutId purchaseTime
-  estimatedTotalCommission grossCommission cappedCommission totalBrandCommission
-} pageInfo { scrollId hasNextPage }`;
+// Variantes progressivas: degrada subcampo a subcampo em vez de tudo-ou-nada.
+// A query rica original falhava inteira (richFields=false em produção) e o
+// gross vinha 0. Cada variante tenta manter orders/items (valor da venda).
+const BASE = "checkoutId purchaseTime estimatedTotalCommission grossCommission cappedCommission totalBrandCommission";
+const QUERY_VARIANTS = [
+  { name: "rich", fields: `nodes { conversionId ${BASE} clickTime conversionStatus orders { orderId orderStatus shopId shopName items { itemId itemName itemPrice qty actualAmount itemTotalCommission } } } pageInfo { scrollId hasNextPage }` },
+  { name: "orders-items", fields: `nodes { ${BASE} orders { orderId items { itemPrice qty actualAmount } } } pageInfo { scrollId hasNextPage }` },
+  { name: "orders-items-price", fields: `nodes { ${BASE} orders { orderId items { itemPrice qty } } } pageInfo { scrollId hasNextPage }` },
+  { name: "orders-actual", fields: `nodes { ${BASE} orders { orderId items { actualAmount } } } pageInfo { scrollId hasNextPage }` },
+  { name: "orders-only", fields: `nodes { ${BASE} orders { orderId orderStatus } } pageInfo { scrollId hasNextPage }` },
+  { name: "minimal", fields: `nodes { ${BASE} } pageInfo { scrollId hasNextPage }` }
+];
 
 let syncInProgress = false;
 let schemaReady = false;
@@ -78,8 +75,8 @@ export function normalizeConversion(node) {
   };
 }
 
-async function fetchPage(collector, { start, end, scrollId, rich }) {
-  const fields = rich ? RICH_FIELDS : MINIMAL_FIELDS;
+async function fetchPage(collector, { start, end, scrollId, variant }) {
+  const fields = variant.fields;
   const scroll = scrollId ? `, scrollId:${JSON.stringify(scrollId)}` : "";
   const data = await collector.request(
     `{ conversionReport(purchaseTimeStart:${start}, purchaseTimeEnd:${end}${scroll}, limit:${PAGE_LIMIT}) { ${fields} } }`
@@ -103,7 +100,8 @@ export async function syncShopeeAffiliate({ days = WINDOW_DAYS, collector = new 
     const end = Math.floor(Date.now() / 1000);
     const start = end - Math.min(Math.max(Number(days) || WINDOW_DAYS, 1), WINDOW_DAYS) * 86400;
 
-    let rich = true;
+    let variantIndex = 0;
+    let variantLogged = false;
     let scrollId = "";
     let pages = 0;
     let fetched = 0;
@@ -114,10 +112,18 @@ export async function syncShopeeAffiliate({ days = WINDOW_DAYS, collector = new 
     while (pages < MAX_PAGES) {
       let report;
       try {
-        report = await fetchPage(collector, { start, end, scrollId, rich });
+        report = await fetchPage(collector, { start, end, scrollId, variant: QUERY_VARIANTS[variantIndex] });
       } catch (error) {
-        if (rich && pages === 0) { rich = false; continue; } // schema sem subcampos: tenta mínimo
+        if (pages === 0 && variantIndex < QUERY_VARIANTS.length - 1) {
+          console.warn(`[Shopee sync] Query "${QUERY_VARIANTS[variantIndex].name}" rejeitada (${error.message}); tentando "${QUERY_VARIANTS[variantIndex + 1].name}".`);
+          variantIndex++; continue;
+        }
         throw error;
+      }
+      if (!variantLogged) {
+        variantLogged = true;
+        const first = report.nodes[0] || {};
+        console.log(`[Shopee sync] Query aceita: "${QUERY_VARIANTS[variantIndex].name}"; campos do node: ${Object.keys(first).join(",") || "(sem nodes)"}; orders: ${Array.isArray(first.orders) ? first.orders.length : "ausente"}.`);
       }
       pages++;
       fetched += report.nodes.length;
@@ -151,7 +157,8 @@ export async function syncShopeeAffiliate({ days = WINDOW_DAYS, collector = new 
       synced,
       grossAmount: Number(grossTotal.toFixed(2)),
       commissionAmount: Number(commissionTotal.toFixed(2)),
-      richFields: rich,
+      richFields: QUERY_VARIANTS[variantIndex].name !== "minimal",
+      queryVariant: QUERY_VARIANTS[variantIndex].name,
       syncedAt: new Date().toISOString()
     };
   } finally {
