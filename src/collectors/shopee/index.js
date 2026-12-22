@@ -28,7 +28,7 @@ export class ShopeeCollector extends BaseCollector {
     return json.data || {};
   }
   async testConnection() {
-    const data = await this.request(`{ productOfferV2(keyword:"perfume", listType:0, sortType:1, page:1, limit:1) { nodes { itemId productName offerLink productLink priceMin ratingStar } pageInfo { page limit hasNextPage } } }`);
+    const data = await this.request(`{ productOfferV2(keyword:"perfume", listType:1, sortType:2, page:1, limit:1) { nodes { itemId productName offerLink productLink priceMin ratingStar } pageInfo { page limit hasNextPage } } }`);
     const result=data.productOfferV2;
     if (!result || !Array.isArray(result.nodes)) throw new Error("Autenticação aceita, mas productOfferV2 não retornou nodes. Confira a permissão da operação.");
     return { connected:true, operation:"productOfferV2", productsReturned:result.nodes.length, sampleProduct:result.nodes[0]?.productName || null, checkedAt:new Date().toISOString() };
@@ -44,9 +44,17 @@ export class ShopeeCollector extends BaseCollector {
   async search({ category, limit=20 }) {
     const terms=TERMS[category]; if (!terms) throw new Error(`Categoria Shopee inválida: ${category}`);
     const unique=new Map();
+    const failures=[];
     for (const term of terms) {
       const keyword=JSON.stringify(term);
-      const data=await this.request(`{ productOfferV2(keyword:${keyword},listType:0,sortType:1,page:1,limit:${Math.min(Number(limit)||20,50)}) { nodes { itemId productName productLink offerLink imageUrl priceMin priceMax priceDiscountRate sales ratingStar commissionRate sellerCommissionRate shopeeCommissionRate commission shopId shopName shopType } pageInfo { page limit hasNextPage } } }`);
+      const fields=`nodes { itemId productName productLink offerLink imageUrl priceMin priceMax priceDiscountRate sales ratingStar commissionRate sellerCommissionRate shopeeCommissionRate commission shopId shopName shopType } pageInfo { page limit hasNextPage }`;
+      let data;
+      try { data=await this.request(`{ productOfferV2(keyword:${keyword},listType:1,sortType:2,page:1,limit:${Math.min(Number(limit)||20,20)}) { ${fields} } }`); }
+      catch (e) {
+        // 10000 System Error costuma ser transitório/por consulta: tenta 1x menor e sem listType.
+        try { data=await this.request(`{ productOfferV2(keyword:${keyword},sortType:2,page:1,limit:10) { ${fields} } }`); }
+        catch (e2) { failures.push(`${term}: ${e2.message}`); continue; }
+      }
       for (const p of data.productOfferV2?.nodes || []) {
         const price=Number(p.priceMin); if (!p.itemId || !p.productLink || !(price>0)) continue;
         unique.set(String(p.itemId), { platform:"shopee", externalId:String(p.itemId), title:p.productName || "Produto Shopee", category, productUrl:p.productLink, affiliateUrl:p.offerLink || null, imageUrl:p.imageUrl || null, currentPrice:price, averagePrice90d:null, previousPrice:null, competitorPrice:null, rating:p.ratingStar==null?null:Number(p.ratingStar), reviewCount:null, salesCount:Number(p.sales)||0, metadata:{ priceMax:p.priceMax, priceDiscountRate:p.priceDiscountRate, commissionRate:p.commissionRate, sellerCommissionRate:p.sellerCommissionRate, shopeeCommissionRate:p.shopeeCommissionRate, commission:p.commission, shopId:p.shopId, shopName:p.shopName, shopType:p.shopType, reviewCountUnavailable:true, priceHistoryUnavailable:true } });
@@ -54,6 +62,8 @@ export class ShopeeCollector extends BaseCollector {
       }
       if (unique.size>=limit) break;
     }
+    if (!unique.size && failures.length) throw new Error(`Shopee falhou em todos os termos (${failures.join("; ")})`);
+    this.lastWarnings=failures;
     return [...unique.values()].slice(0,limit);
   }
 }

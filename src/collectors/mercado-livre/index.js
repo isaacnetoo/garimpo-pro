@@ -184,7 +184,19 @@ export class MercadoLivreCollector extends BaseCollector {
 
         for (const candidate of candidates) {
           if (offersByItemId.size >= limit) break;
-          const winner = candidate?.buy_box_winner;
+          let winner = candidate?.buy_box_winner;
+          // Produtos pai com pickers (tamanho/cor) têm buy_box_winner null.
+          // /products/{id}/items lista os anúncios do catálogo com preço/link.
+          if (!winner?.item_id && candidate?.id) {
+            try {
+              const offers = await this.request(`/products/${encodeURIComponent(candidate.id)}/items?limit=20`);
+              const rows = (Array.isArray(offers.results) ? offers.results : [])
+                .filter(r => (r.item_id || r.id) && Number(r.price) > 0)
+                .sort((a,b) => Number(a.price)-Number(b.price));
+              const best = rows[Math.floor(rows.length/2)] || rows[0];
+              if (best) winner = { item_id: best.item_id || best.id, price: best.price, seller_id: best.seller_id ?? best.seller?.id, shipping: best.shipping, available_quantity: best.available_quantity, sold_quantity: best.sold_quantity, permalink: best.permalink };
+            } catch (error) { this.lastCatalogError = error.message; }
+          }
           const itemId = winner?.item_id;
           if (!itemId || offersByItemId.has(String(itemId))) continue;
 
@@ -225,7 +237,7 @@ export class MercadoLivreCollector extends BaseCollector {
   normalizeCatalogWinner({ category, catalog, winner, item, reviews }) {
     const itemId = String(winner?.item_id || item?.id || "");
     const price = Number(item?.price ?? winner?.price);
-    const productUrl = item?.permalink || catalog?.permalink;
+    const productUrl = item?.permalink || winner?.permalink || catalog?.permalink;
     if (!itemId || !productUrl || !/^https?:\/\//i.test(productUrl) || !Number.isFinite(price) || price <= 0) return null;
 
     const ratingValue = reviews?.rating_average;
