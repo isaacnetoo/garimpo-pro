@@ -92,14 +92,13 @@ app.get("/api/integrations/status",asyncRoute(async(_req,res)=>{
       ok:shopeeStored?Boolean(shopeeStored.ok):Boolean(lastShopeeEvent?.imported_at||shopeeCreds)
     },
     mercado_livre:{
-      connected:Boolean(meliToken)||Boolean(meliStored?.ok)||Boolean(process.env.MELI_AFFILIATE_COOKIE),
+      connected:Boolean(meliToken)||Boolean(meliStored?.ok),
       tokenStored:Boolean(meliToken),
-      affiliatePanelCookieConfigured:Boolean(process.env.MELI_AFFILIATE_COOKIE),
       tokenExpiresAt:meliToken?.expires_at||null,
       enabled:config.platforms.mercadoLivre.enabled,
       lastCheckedAt:meliStored?.checkedAt||meliToken?.updated_at||null,
-      lastResult:meliStored?.message||(process.env.MELI_AFFILIATE_COOKIE?"Cookie do painel configurado; sincronização inicial em execução":meliToken?"OAuth autorizado (token armazenado)":null),
-      ok:meliStored?Boolean(meliStored.ok):Boolean(meliToken||process.env.MELI_AFFILIATE_COOKIE),
+      lastResult:meliStored?.message||(meliToken?"OAuth autorizado (token armazenado)":null),
+      ok:meliStored?Boolean(meliStored.ok):Boolean(meliToken),
       publicSearchAllowed:meliStored?.publicSearchAllowed??null
     },
     lastScan
@@ -196,7 +195,7 @@ if(req.params.key==="qualification"){if(!Number.isFinite(Number(v.minRating))||N
 if(req.params.key==="profit_split"){if(!Number.isFinite(Number(v.owner1))||!Number.isFinite(Number(v.owner2))||Number(v.owner1)<0||Number(v.owner2)<0||Number(v.owner1)+Number(v.owner2)!==100)return res.status(400).json({error:"A divisão de ganhos deve somar 100%."});}
 if(req.params.key==="publishing"&&typeof v.autoPublish!=="boolean")return res.status(400).json({error:"autoPublish deve ser booleano."});
 res.json(await setSetting(req.params.key,v));}));
-app.get("/api/whatsapp/status",(_req,res)=>res.json(whatsappClient.whatsappStatus()));
+app.get("/api/whatsapp/status",asyncRoute(async(_req,res)=>res.json(await whatsappClient.whatsappStatusDetailed().catch(()=>whatsappClient.whatsappStatus()))));
 app.post("/api/whatsapp/connect",asyncRoute(async(_req,res)=>{const status=await whatsappClient.connectWhatsApp();res.json(status)}));
 app.get("/api/whatsapp/groups",asyncRoute(async(_req,res)=>res.json(await whatsappClient.listWhatsAppGroups())));
 app.post("/api/whatsapp/groups/sync",asyncRoute(async(_req,res)=>{
@@ -289,26 +288,6 @@ app.get("/api/affiliate/accounts",asyncRoute(async(_req,res)=>res.json((await qu
 app.post("/api/affiliate/accounts",asyncRoute(async(req,res)=>{const {ownerLabel,platform,accountLabel}=req.body;if(!ownerLabel||!platform||!['shopee','mercado_livre'].includes(platform))return res.status(400).json({error:"Informe ownerLabel e uma plataforma válida."});const r=await query("INSERT INTO affiliate_accounts(owner_label,platform,account_label) VALUES($1,$2,$3) ON CONFLICT(owner_label,platform) DO UPDATE SET account_label=EXCLUDED.account_label RETURNING id,owner_label,platform,account_label,status",[ownerLabel,platform,accountLabel||null]);res.status(201).json(r.rows[0]);}));
 app.get("/api/affiliate/summary",asyncRoute(async(_req,res)=>{await ensureAffiliateOrdersColumn();const r=await query("SELECT COALESCE(SUM(gross_amount),0)::numeric(12,2) gross,COALESCE(SUM(commission_amount) FILTER(WHERE status='approved'),0)::numeric(12,2) approved_commission,COALESCE(SUM(commission_amount) FILTER(WHERE status IN ('pending','processing')),0)::numeric(12,2) pending_commission,COALESCE(SUM(orders_count),0)::int orders FROM affiliate_events");const approved=Number(r.rows[0].approved_commission);res.json({...r.rows[0],split:{owner1:(approved/2).toFixed(2),owner2:(approved/2).toFixed(2),rule:'50/50 sobre comissão aprovada'}})}));
 app.get("/api/affiliate/events",asyncRoute(async(req,res)=>{await ensureAffiliateOrdersColumn();const limit=Math.min(Math.max(Number(req.query.limit||50),1),500);const r=await query("SELECT e.id,e.platform,e.external_order_id,e.gross_amount,e.commission_amount,e.orders_count,e.status,e.occurred_at,e.imported_at,a.owner_label FROM affiliate_events e LEFT JOIN affiliate_accounts a ON a.id=e.affiliate_account_id ORDER BY COALESCE(e.occurred_at,e.imported_at) DESC,e.id DESC LIMIT $1",[limit]);res.json(r.rows)}));
-app.get("/api/affiliate/breakdowns",asyncRoute(async(req,res)=>{
-  const platform=String(req.query.platform||"mercado_livre");
-  const period=String(req.query.period||"");
-  const limit=Math.min(Math.max(Number(req.query.limit||100),1),500);
-  if(!["mercado_livre","shopee"].includes(platform))return res.status(400).json({error:"Plataforma inválida."});
-  await query(`CREATE TABLE IF NOT EXISTS affiliate_metric_breakdowns (
-    id BIGSERIAL PRIMARY KEY, platform VARCHAR(30) NOT NULL, period_month VARCHAR(7) NOT NULL,
-    dimension_key VARCHAR(64) NOT NULL, dimension_label TEXT NOT NULL,
-    clicks BIGINT NOT NULL DEFAULT 0, quantity BIGINT NOT NULL DEFAULT 0,
-    earnings NUMERIC(12,2) NOT NULL DEFAULT 0, conversion_rate NUMERIC(12,4) NOT NULL DEFAULT 0,
-    touchpoints BIGINT NOT NULL DEFAULT 0, imported_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    raw_data JSONB, UNIQUE(platform,period_month,dimension_key)
-  )`);
-  const result=await query(`SELECT id,platform,period_month,dimension_label,clicks,quantity,
-    earnings,conversion_rate,touchpoints,imported_at
-    FROM affiliate_metric_breakdowns
-    WHERE platform=$1 AND ($2='' OR period_month=$2)
-    ORDER BY period_month DESC,earnings DESC,clicks DESC LIMIT $3`,[platform,period,limit]);
-  res.json(result.rows);
-}));
 app.get("/api/publications",asyncRoute(async(_req,res)=>res.json((await query("SELECT p.*,o.title,g.name group_name FROM publications p JOIN offers o ON o.id=p.offer_id JOIN publication_groups g ON g.id=p.group_id ORDER BY p.created_at DESC LIMIT 200")).rows)));
 app.post("/api/publications/queue",asyncRoute(async(req,res)=>{
   const offerId=Number(req.body.offerId);
@@ -438,10 +417,9 @@ app.post("/api/affiliate/sync/mercadolivre",asyncRoute(async(_req,res)=>{
   try{
     const result=await syncMercadoLivreAffiliate();
     if(result.status==="already_running")return res.status(409).json({error:"Já existe uma sincronização do Mercado Livre em andamento."});
-    await recordIntegrationStatus("mercado_livre",{ok:true,affiliatePanelCookieConfigured:true,affiliatePanelSyncedAt:result.syncedAt,message:`Painel de afiliados sincronizado · ${result.synced??0} registro(s) importado(s)`});
+    await recordIntegrationStatus("mercado_livre",{ok:true,message:`Sincronização de vendas do painel concluída · ${result.synced??0} vendas`});
     res.json(result);
   }catch(error){
-    await recordIntegrationStatus("mercado_livre",{ok:false,affiliatePanelCookieConfigured:Boolean(process.env.MELI_AFFILIATE_COOKIE),message:`Falha na sincronização do painel: ${error.message}`});
     const dbDown=["ECONNREFUSED","ENOTFOUND","ETIMEDOUT","57P03"].includes(error.code)||error instanceof AggregateError;
     res.status(dbDown?503:502).json({error:dbDown?"Banco de dados indisponível. Verifique se o Postgres está rodando e DATABASE_URL está correta.":`Falha ao sincronizar vendas do Mercado Livre: ${error.message}`});
   }
@@ -453,28 +431,6 @@ const server=app.listen(config.port,()=>console.log(`Garimpo Pro em http://local
 whatsappClient.restoreSavedWhatsAppSession()
   .then(status => console.log(`[WhatsApp] Estado após restauração automática: ${status.status}`))
   .catch(error => console.error("[WhatsApp] Não foi possível restaurar a sessão salva:", error.message));
-
-// Importa o painel de afiliados do ML uma vez ao iniciar (idempotente por mês/pedido).
-if(process.env.MELI_AFFILIATE_COOKIE){
-  syncMercadoLivreAffiliate()
-    .then(async result=>{
-      await recordIntegrationStatus("mercado_livre",{
-        ok:true,
-        affiliatePanelCookieConfigured:true,
-        affiliatePanelSyncedAt:result.syncedAt,
-        message:`Painel de afiliados sincronizado na inicialização · ${result.synced??0} registro(s) importado(s)`
-      });
-      console.log("Sync ML inicial:",{status:result.status,synced:result.synced,commissionAmount:result.commissionAmount,grossAmount:result.grossAmount});
-    })
-    .catch(async error=>{
-      await recordIntegrationStatus("mercado_livre",{
-        ok:false,
-        affiliatePanelCookieConfigured:true,
-        message:`Falha na sincronização inicial do painel: ${error.message}`
-      });
-      console.error("Sync ML inicial falhou:",error.message);
-    });
-}
 cron.schedule("*/1 * * * *",async()=>{try{await processWhatsAppQueue()}catch(e){console.error("Fila WhatsApp:",e.message)}});
-if(cron.validate(config.scanCron))cron.schedule(config.scanCron,async()=>{try{console.log("Varredura:",await runScan())}catch(e){console.error("Varredura falhou:",e.message)}try{console.log("Sync Shopee:",await syncShopeeAffiliate())}catch(e){console.error("Sync Shopee falhou:",e.message)}if(process.env.MELI_AFFILIATE_COOKIE){try{const result=await syncMercadoLivreAffiliate();await recordIntegrationStatus("mercado_livre",{ok:true,affiliatePanelCookieConfigured:true,affiliatePanelSyncedAt:result.syncedAt,message:`Painel de afiliados sincronizado · ${result.synced??0} registro(s) importado(s)`});console.log("Sync ML:",result)}catch(e){await recordIntegrationStatus("mercado_livre",{ok:false,affiliatePanelCookieConfigured:true,message:`Falha na sincronização do painel: ${e.message}`});console.error("Sync ML falhou:",e.message)}}});
+if(cron.validate(config.scanCron))cron.schedule(config.scanCron,async()=>{try{console.log("Varredura:",await runScan())}catch(e){console.error("Varredura falhou:",e.message)}try{console.log("Sync Shopee:",await syncShopeeAffiliate())}catch(e){console.error("Sync Shopee falhou:",e.message)}if(process.env.MELI_AFFILIATE_COOKIE){try{console.log("Sync ML:",await syncMercadoLivreAffiliate())}catch(e){console.error("Sync ML falhou:",e.message)}}});
 async function shutdown(){server.close();await pool.end();process.exit(0)}process.on("SIGINT",shutdown);process.on("SIGTERM",shutdown);

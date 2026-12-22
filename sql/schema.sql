@@ -180,3 +180,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_affiliate_events_manual_month
 CREATE UNIQUE INDEX IF NOT EXISTS idx_affiliate_events_external
   ON affiliate_events(platform, external_order_id)
   WHERE external_order_id IS NOT NULL AND external_order_id NOT LIKE 'manual:%';
+
+-- WhatsApp Web session backup (RemoteAuth zip, optionally AES-256-GCM
+-- encrypted). Lets the session survive Render free restarts/deploys, where
+-- the filesystem is ephemeral and there is no Persistent Disk.
+CREATE TABLE IF NOT EXISTS whatsapp_sessions (
+  session_name TEXT PRIMARY KEY,
+  archive BYTEA NOT NULL,
+  size_bytes BIGINT NOT NULL,
+  encrypted BOOLEAN NOT NULL DEFAULT FALSE,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

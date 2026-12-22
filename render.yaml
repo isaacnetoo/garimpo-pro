@@ -41,8 +41,10 @@ services:
         value: "false"
       - key: WHATSAPP_AUTO_SEND
         value: "false"
+      - key: WHATSAPP_SESSION_STORE
+        value: postgres
       - key: WHATSAPP_SESSION_PATH
-        value: /var/data/whatsapp-session
+        value: /opt/render/project/src/.wwebjs_auth
       - key: SCAN_CRON
         value: "0 * * * *"
       - key: MIN_RATING
