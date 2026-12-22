@@ -183,52 +183,67 @@ async function loadOverview() {
 }
 const loadStatus = loadOverview;
 
-// Vendas e comissões: dados reais de affiliate_events (Shopee + Mercado Livre).
+// Vendas, comissões e métricas agregadas do painel de afiliados.
 async function loadSales() {
   const list = $('#sales-events-list');
+  const breakdownList = $('#sales-breakdowns-list');
   try {
     const period = $('#overview-period')?.value || '30d';
-    const [dash, events] = await Promise.all([
+    const [dash, eventsResult, breakdownResult] = await Promise.all([
       api(`/api/dashboard?period=${encodeURIComponent(period)}`),
-      api('/api/affiliate/events?limit=50')
+      api('/api/affiliate/events?limit=50'),
+      api('/api/affiliate/breakdowns?platform=mercado_livre&limit=100').catch(error => ({ error: error.message }))
     ]);
     const a = dash.affiliate || {};
     const by = a.byPlatform || {};
     const shopee = by.shopee || {};
     const ml = by.mercado_livre || {};
-    const rows = Array.isArray(events) ? events : [];
+    const rows = Array.isArray(eventsResult) ? eventsResult : [];
+    const breakdowns = Array.isArray(breakdownResult) ? breakdownResult : [];
+    const individualRows = rows.filter(e => !String(e.external_order_id || '').startsWith('ml:ganancias:'));
     const hasEvents = rows.length > 0;
     const hasPeriod = (a.grossAmount || 0) > 0 || (a.commissionAmount || 0) > 0 || (a.orders || 0) > 0;
 
     const notice = $('#sales-empty-notice');
-    if (notice) notice.style.display = hasEvents ? 'none' : '';
+    if (notice) notice.style.display = hasEvents || breakdowns.length ? 'none' : '';
 
     setText('#sales-gross', (a.grossAmount || 0) > 0 ? fmtMoney(a.grossAmount) : '—');
     setText('#sales-gross-detail', `Shopee ${(shopee.grossAmount || 0) > 0 ? fmtMoney(shopee.grossAmount) : '—'} · ML ${(ml.grossAmount || 0) > 0 ? fmtMoney(ml.grossAmount) : '—'} · ${dash.periodLabel || ''}`);
     setText('#sales-commission', hasPeriod ? fmtMoney(a.commissionAmount) : '—');
     setText('#sales-commission-detail', `Shopee ${fmtMoney(shopee.commissionAmount || 0)} · ML ${fmtMoney(ml.commissionAmount || 0)} · aprovada ${fmtMoney(a.approvedCommission || 0)} · pendente ${fmtMoney(a.pendingCommission || 0)}`);
-    setText('#sales-orders', hasPeriod ? fmtInt(a.orders) : '—');
-    setText('#sales-orders-detail', `Shopee ${fmtInt(shopee.orders || 0)} · ML ${fmtInt(ml.orders || 0)} · ${dash.periodLabel || ''}`);
+    setText('#sales-orders', Number(a.orders || 0) > 0 ? fmtInt(a.orders) : '—');
+    setText('#sales-orders-detail', Number(a.orders || 0) > 0
+      ? `Shopee ${fmtInt(shopee.orders || 0)} · ML ${fmtInt(ml.orders || 0)} · ${dash.periodLabel || ''}`
+      : 'O painel do ML não forneceu a quantidade de pedidos individualizados neste resumo.');
     setText('#sales-ticket', (a.grossAmount || 0) > 0 && a.orders > 0 ? fmtMoney(a.grossAmount / a.orders) : '—');
     setText('#sales-ticket-detail', 'Receita ÷ pedidos no período');
-    setText('#sales-events-detail', hasEvents
-      ? `${fmtInt(rows.length)} conversão(ões) mais recentes · Shopee sincroniza automático · ML por lançamento mensal`
-      : 'Nenhuma conversão registrada ainda');
+    setText('#sales-events-detail', individualRows.length
+      ? `${fmtInt(individualRows.length)} evento(s) individualizados · os resumos mensais do ML ficam separados abaixo`
+      : 'O Mercado Livre retornou comissão agregada por mês, não uma lista de pedidos individuais.');
 
     if (list) {
       if (!hasEvents) {
-        list.innerHTML = '<div class="empty"><b>Nenhum pedido ainda</b><br>Clique em Sincronizar para buscar as conversões da Shopee, ou lance o mês do Mercado Livre na Visão geral.</div>';
+        list.innerHTML = '<div class="empty"><b>Nenhum pedido individual recebido</b><br>O painel atual do Mercado Livre retorna valores mensais agregados. Veja o detalhamento por etiqueta logo abaixo.</div>';
       } else {
         const platformLabel = p => p === 'shopee' ? 'Shopee' : p === 'mercado_livre' ? 'Mercado Livre' : escapeHtml(p || '—');
         const statusLabel = st => ({ approved: 'Aprovada', pending: 'Pendente', processing: 'Processando', cancelled: 'Cancelada' })[st] || escapeHtml(st || '—');
         list.innerHTML = rows.map(e => {
           const when = e.occurred_at || e.imported_at;
-          const manual = String(e.external_order_id || '').startsWith('manual:');
-          const ref = manual ? `Lançamento mensal ${escapeHtml(String(e.external_order_id).slice(7))}` : escapeHtml(e.external_order_id || `#${e.id}`);
+          const id = String(e.external_order_id || '');
+          const manual = id.startsWith('manual:');
+          const mlMonthly = id.startsWith('ml:ganancias:');
+          const ref = manual
+            ? `Lançamento manual ${escapeHtml(id.slice(7))}`
+            : mlMonthly
+              ? `Resumo geral · ${escapeHtml(id.slice('ml:ganancias:'.length))}`
+              : escapeHtml(id || `#${e.id}`);
+          const meta = mlMonthly
+            ? 'Comissão agregada do período · sem identificador de pedido individual neste endpoint'
+            : `${when ? new Date(when).toLocaleString('pt-BR') : '—'} · ${fmtInt(e.orders_count ?? 1)} pedido(s)`;
           return `<div class="offer-row">
             <div class="offer-main">
               <span class="offer-title">${platformLabel(e.platform)} · ${ref}</span>
-              <span class="offer-meta">${when ? new Date(when).toLocaleString('pt-BR') : '—'} · ${fmtInt(e.orders_count ?? 1)} pedido(s)</span>
+              <span class="offer-meta">${meta}</span>
             </div>
             <div class="offer-side">
               <strong>Comissão ${fmtMoney(e.commission_amount)}</strong>
@@ -238,8 +253,32 @@ async function loadSales() {
         }).join('');
       }
     }
+
+    if (breakdownList) {
+      if (breakdownResult?.error) {
+        breakdownList.innerHTML = `<div class="empty">Não foi possível carregar as métricas por etiqueta: ${escapeHtml(breakdownResult.error)}</div>`;
+      } else if (!breakdowns.length) {
+        breakdownList.innerHTML = '<div class="empty">Nenhuma métrica por etiqueta retornada pelo painel até agora. Use Sincronizar para consultar novamente.</div>';
+      } else {
+        breakdownList.innerHTML = breakdowns.map(item => {
+          const rate = Number(item.conversion_rate || 0);
+          const ratePct = rate <= 1 ? rate * 100 : rate;
+          return `<div class="offer-row">
+            <div class="offer-main">
+              <span class="offer-title">${escapeHtml(item.dimension_label || 'Sem etiqueta')} · ${escapeHtml(item.period_month || '')}</span>
+              <span class="offer-meta">${fmtInt(item.clicks)} cliques · ${fmtInt(item.touchpoints)} touchpoints · conversão ${ratePct.toLocaleString('pt-BR',{maximumFractionDigits:2})}%</span>
+            </div>
+            <div class="offer-side">
+              <strong>${fmtInt(item.quantity)} quantidade(s) reportada(s)</strong>
+              <span class="offer-status monitoring">Ganhos ${fmtMoney(item.earnings)}</span>
+            </div>
+          </div>`;
+        }).join('');
+      }
+    }
   } catch (e) {
     if (list) list.innerHTML = `<div class="empty">Não foi possível carregar as vendas: ${escapeHtml(e.message)}</div>`;
+    if (breakdownList && !list) breakdownList.innerHTML = `<div class="empty">${escapeHtml(e.message)}</div>`;
   }
 }
 
