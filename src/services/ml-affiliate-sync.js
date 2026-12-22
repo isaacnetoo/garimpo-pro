@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { query } from "../db.js";
 
 // Leitura do painel de afiliados do Mercado Livre logado (sessão do usuário).
@@ -40,6 +41,21 @@ async function ensureSchema() {
   await query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_affiliate_events_external
     ON affiliate_events(platform, external_order_id)
     WHERE external_order_id IS NOT NULL AND external_order_id NOT LIKE 'manual:%'`);
+  await query(`CREATE TABLE IF NOT EXISTS affiliate_metric_breakdowns (
+    id BIGSERIAL PRIMARY KEY,
+    platform VARCHAR(30) NOT NULL,
+    period_month VARCHAR(7) NOT NULL,
+    dimension_key VARCHAR(64) NOT NULL,
+    dimension_label TEXT NOT NULL,
+    clicks BIGINT NOT NULL DEFAULT 0,
+    quantity BIGINT NOT NULL DEFAULT 0,
+    earnings NUMERIC(12,2) NOT NULL DEFAULT 0,
+    conversion_rate NUMERIC(12,4) NOT NULL DEFAULT 0,
+    touchpoints BIGINT NOT NULL DEFAULT 0,
+    imported_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    raw_data JSONB,
+    UNIQUE(platform, period_month, dimension_key)
+  )`);
   schemaReady = true;
 }
 
@@ -149,6 +165,54 @@ export function extractAggregate(data) {
   };
 }
 
+// O endpoint ganancias fornece item_list agregado por etiqueta, não uma lista de pedidos individuais.
+function normalizeMetricRow(row) {
+  if (!row || typeof row !== "object") return null;
+  const label = String(row.tag ?? "").trim() || "Sem etiqueta";
+  const dimensionKey = createHash("sha256").update(label).digest("hex");
+  const nonNegativeInt = value => Math.max(0, Math.round(num(value)));
+  return {
+    label,
+    dimensionKey,
+    clicks: nonNegativeInt(row.clicks),
+    quantity: nonNegativeInt(row.quantity),
+    earnings: Number(num(row.earnings).toFixed(2)),
+    conversionRate: Number(num(row.cvr).toFixed(4)),
+    touchpoints: nonNegativeInt(row.touchpoints),
+    raw: {
+      tag: label,
+      clicks: nonNegativeInt(row.clicks),
+      quantity: nonNegativeInt(row.quantity),
+      earnings: Number(num(row.earnings).toFixed(2)),
+      cvr: Number(num(row.cvr).toFixed(4)),
+      touchpoints: nonNegativeInt(row.touchpoints)
+    }
+  };
+}
+
+async function persistTagMetrics(month, rows) {
+  if (!Array.isArray(rows) || !rows.length) return 0;
+  let saved = 0;
+  for (const raw of rows) {
+    const metric = normalizeMetricRow(raw);
+    if (!metric) continue;
+    await query(
+      `INSERT INTO affiliate_metric_breakdowns
+        (platform,period_month,dimension_key,dimension_label,clicks,quantity,earnings,conversion_rate,touchpoints,raw_data)
+       VALUES('mercado_livre',$1,$2,$3,$4,$5,$6,$7,$8,$9)
+       ON CONFLICT(platform,period_month,dimension_key)
+       DO UPDATE SET dimension_label=EXCLUDED.dimension_label,clicks=EXCLUDED.clicks,
+         quantity=EXCLUDED.quantity,earnings=EXCLUDED.earnings,
+         conversion_rate=EXCLUDED.conversion_rate,touchpoints=EXCLUDED.touchpoints,
+         raw_data=EXCLUDED.raw_data,imported_at=NOW()`,
+      [month,metric.dimensionKey,metric.label,metric.clicks,metric.quantity,metric.earnings,
+       metric.conversionRate,metric.touchpoints,JSON.stringify(metric.raw)]
+    );
+    saved++;
+  }
+  return saved;
+}
+
 // Janelas mensais (America/Sao_Paulo, -03:00): mês atual + 2 anteriores.
 // Agregado por mês é idempotente e soma certo nos KPIs; janela móvel de
 // 90 dias duplicaria a cada dia.
@@ -208,6 +272,7 @@ export async function syncMercadoLivreAffiliate({ cookie = process.env.MELI_AFFI
     await ensureSchema();
     const events = [];
     const tried = [];
+    let breakdownsSynced = 0;
     if (!reportUrl) {
       for (const win of monthWindows()) {
         let result;
@@ -221,12 +286,9 @@ export async function syncMercadoLivreAffiliate({ cookie = process.env.MELI_AFFI
         let data;
         try { data = JSON.parse(result.text); } catch { continue; }
         const found = collectSales(data);
-        const itemList = data?.item_list;
-        const firstItem = Array.isArray(itemList) ? itemList[0] : null;
-        const itemShape = firstItem && typeof firstItem === "object"
-          ? Object.fromEntries(Object.entries(firstItem).map(([key, value]) => [key, Array.isArray(value) ? "array" : value === null ? "null" : typeof value]))
-          : null;
-        console.log("[ML sync] ganancias " + win.month + " HTTP 200; vendas reconhecidas: " + found.length + "; item_list: " + (Array.isArray(itemList) ? itemList.length : typeof itemList) + "; campos do primeiro item: " + JSON.stringify(itemShape) + "; chaves do topo: " + (Array.isArray(data) ? "(array)" : Object.keys(data || {}).join(",")));
+        const itemList = Array.isArray(data?.item_list) ? data.item_list : [];
+        breakdownsSynced += await persistTagMetrics(win.month, itemList);
+        console.log("[ML sync] ganancias " + win.month + " HTTP 200; pedidos individuais reconhecidos: " + found.length + "; etiquetas importadas: " + itemList.length + "; conversões/quantidades reportadas: " + itemList.reduce((total,row)=>total+Math.max(0,Math.round(num(row?.quantity))),0));
         if (found.length) {
           for (const node of found) { const e = normalizeSale(node); if (e) events.push(e); }
         } else {
@@ -239,7 +301,23 @@ export async function syncMercadoLivreAffiliate({ cookie = process.env.MELI_AFFI
           });
         }
       }
-      if (events.length) return await persistEvents(events, "/affiliate-program/api/dashboard/ganancias");
+      if (events.length) {
+        const result = await persistEvents(events, "/affiliate-program/api/dashboard/ganancias");
+        return { ...result, breakdownsSynced };
+      }
+      if (breakdownsSynced) {
+        return {
+          status: "completed",
+          platform: "mercado_livre",
+          endpoint: "/affiliate-program/api/dashboard/ganancias",
+          fetched: 0,
+          synced: 0,
+          breakdownsSynced,
+          grossAmount: 0,
+          commissionAmount: 0,
+          syncedAt: new Date().toISOString()
+        };
+      }
     }
     const urls = reportUrl ? [reportUrl] : CANDIDATES;
     let sales = null;
