@@ -312,17 +312,17 @@
                 <button class="primary" id="sync-sales" type="button">↻ Sincronizar</button>
             </div>
 
-            <div class="notice">
+            <div class="notice" id="sales-empty-notice" style="display:none">
                 ⓘ
                 <div>
-                    <b>Dados ainda não conectados</b>
+                    <b>Nenhuma venda registrada ainda</b>
                     <small>
-                        A atualização depende da disponibilidade e do prazo de cada marketplace.
+                        Sincronize a Shopee ou lance o resultado do mês do Mercado Livre na Visão geral.
                     </small>
                 </div>
 
-                <button data-go="integrations">
-                    Conectar contas →
+                <button data-go="overview">
+                    Lançar resultado →
                 </button>
             </div>
 
@@ -330,38 +330,40 @@
 
                 <article>
                     <small>Receita atribuída</small>
-                    <b>—</b>
-                    <em>Aguardando integração</em>
+                    <b id="sales-gross">—</b>
+                    <em id="sales-gross-detail">Shopee + Mercado Livre</em>
                 </article>
 
                 <article>
                     <small>Comissão estimada</small>
-                    <b>—</b>
-                    <em>Aguardando integração</em>
+                    <b id="sales-commission">—</b>
+                    <em id="sales-commission-detail">Shopee + Mercado Livre</em>
                 </article>
 
                 <article>
                     <small>Pedidos</small>
-                    <b>—</b>
-                    <em>Aguardando integração</em>
+                    <b id="sales-orders">—</b>
+                    <em id="sales-orders-detail">Shopee + Mercado Livre</em>
                 </article>
 
                 <article>
-                    <small>Taxa de conversão</small>
-                    <b>—</b>
-                    <em>Depende dos dados de cliques</em>
+                    <small>Ticket médio</small>
+                    <b id="sales-ticket">—</b>
+                    <em id="sales-ticket-detail">Receita ÷ pedidos</em>
                 </article>
 
             </div>
 
-            <article class="panel empty large">
-                <h3>Pedidos e conversões</h3>
-
-                <b>Aguardando conexão com os marketplaces</b>
-
-                <p>
-                    Os pedidos aparecerão com produto, data, valor, comissão e status após a integração.
-                </p>
+            <article class="panel" style="margin-top:18px">
+                <div class="panelhead">
+                    <div>
+                        <h3>Pedidos e conversões</h3>
+                        <small id="sales-events-detail">Conversões recentes de Shopee e Mercado Livre</small>
+                    </div>
+                </div>
+                <div id="sales-events-list" style="display:flex;flex-direction:column;gap:10px">
+                    <div class="empty">Carregando conversões…</div>
+                </div>
             </article>
 
         </section>

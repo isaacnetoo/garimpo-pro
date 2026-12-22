@@ -22,6 +22,7 @@ function go(id) {
 
   $('#crumb').textContent = titles[id] || id;
   $('#sidebar').classList.remove('open');
+  if (id === 'sales') loadSales();
   if (id === 'publishing') loadPublicationGroups();
   if (id === 'deals') loadDeals();
 }
@@ -40,7 +41,7 @@ $('#sync-sales')?.addEventListener('click', async event => {
   try {
     const result = await api('/api/affiliate/sync/shopee', { method: 'POST' });
     banner(`Shopee sincronizada: ${result.synced} conversão(ões) dos últimos ${result.windowDays} dias. Mercado Livre continua por lançamento manual.`);
-    loadOverview();
+    await Promise.allSettled([loadOverview(), loadSales()]);
   } catch (error) {
     banner(`Falha ao sincronizar a Shopee: ${error.message}`);
   } finally {
@@ -170,6 +171,68 @@ async function loadOverview() {
   }
 }
 const loadStatus = loadOverview;
+
+// Vendas e comissões: dados reais de affiliate_events (Shopee + Mercado Livre).
+async function loadSales() {
+  const list = $('#sales-events-list');
+  try {
+    const period = $('#overview-period')?.value || '30d';
+    const [dash, events] = await Promise.all([
+      api(`/api/dashboard?period=${encodeURIComponent(period)}`),
+      api('/api/affiliate/events?limit=50')
+    ]);
+    const a = dash.affiliate || {};
+    const by = a.byPlatform || {};
+    const shopee = by.shopee || {};
+    const ml = by.mercado_livre || {};
+    const rows = Array.isArray(events) ? events : [];
+    const hasEvents = rows.length > 0;
+    const hasPeriod = (a.grossAmount || 0) > 0 || (a.commissionAmount || 0) > 0 || (a.orders || 0) > 0;
+
+    const notice = $('#sales-empty-notice');
+    if (notice) notice.style.display = hasEvents ? 'none' : '';
+
+    setText('#sales-gross', hasPeriod ? fmtMoney(a.grossAmount) : '—');
+    setText('#sales-gross-detail', `Shopee ${fmtMoney(shopee.grossAmount || 0)} · ML ${fmtMoney(ml.grossAmount || 0)} · ${dash.periodLabel || ''}`);
+    setText('#sales-commission', hasPeriod ? fmtMoney(a.commissionAmount) : '—');
+    setText('#sales-commission-detail', `Shopee ${fmtMoney(shopee.commissionAmount || 0)} · ML ${fmtMoney(ml.commissionAmount || 0)} · aprovada ${fmtMoney(a.approvedCommission || 0)} · pendente ${fmtMoney(a.pendingCommission || 0)}`);
+    setText('#sales-orders', hasPeriod ? fmtInt(a.orders) : '—');
+    setText('#sales-orders-detail', `Shopee ${fmtInt(shopee.orders || 0)} · ML ${fmtInt(ml.orders || 0)} · ${dash.periodLabel || ''}`);
+    setText('#sales-ticket', hasPeriod && a.orders > 0 ? fmtMoney(a.grossAmount / a.orders) : '—');
+    setText('#sales-ticket-detail', 'Receita ÷ pedidos no período');
+    setText('#sales-events-detail', hasEvents
+      ? `${fmtInt(rows.length)} conversão(ões) mais recentes · Shopee sincroniza automático · ML por lançamento mensal`
+      : 'Nenhuma conversão registrada ainda');
+
+    if (list) {
+      if (!hasEvents) {
+        list.innerHTML = '<div class="empty"><b>Nenhum pedido ainda</b><br>Clique em Sincronizar para buscar as conversões da Shopee, ou lance o mês do Mercado Livre na Visão geral.</div>';
+      } else {
+        const platformLabel = p => p === 'shopee' ? 'Shopee' : p === 'mercado_livre' ? 'Mercado Livre' : escapeHtml(p || '—');
+        const statusLabel = st => ({ approved: 'Aprovada', pending: 'Pendente', processing: 'Processando', cancelled: 'Cancelada' })[st] || escapeHtml(st || '—');
+        list.innerHTML = rows.map(e => {
+          const when = e.occurred_at || e.imported_at;
+          const manual = String(e.external_order_id || '').startsWith('manual:');
+          const ref = manual ? `Lançamento mensal ${escapeHtml(String(e.external_order_id).slice(7))}` : escapeHtml(e.external_order_id || `#${e.id}`);
+          return `<div class="offer-row">
+            <div class="offer-main">
+              <span class="offer-title">${platformLabel(e.platform)} · ${ref}</span>
+              <span class="offer-meta">${when ? new Date(when).toLocaleString('pt-BR') : '—'} · ${fmtInt(e.orders_count ?? 1)} pedido(s)</span>
+            </div>
+            <div class="offer-side">
+              <strong>${fmtMoney(e.gross_amount)}</strong>
+              <span class="offer-score">Comissão ${fmtMoney(e.commission_amount)}</span>
+              <span class="offer-status ${e.status === 'approved' ? 'qualified' : e.status === 'cancelled' ? 'rejected' : 'monitoring'}">${statusLabel(e.status)}</span>
+            </div>
+          </div>`;
+        }).join('');
+      }
+    }
+  } catch (e) {
+    if (list) list.innerHTML = `<div class="empty">Não foi possível carregar as vendas: ${escapeHtml(e.message)}</div>`;
+  }
+}
+
 
 async function loadSettings() {
   try {
@@ -806,7 +869,7 @@ $('#run-scan-button')?.addEventListener('click', runManualScan);
     try {
       await api('/api/affiliate/manual', { method: 'POST', body: JSON.stringify(payload) });
       if (result) result.textContent = `Lançamento salvo: ${payload.platform === 'shopee' ? 'Shopee' : 'Mercado Livre'} · ${payload.month}. A Visão geral já soma os dois marketplaces.`;
-      await loadOverview();
+      await Promise.allSettled([loadOverview(), loadSales()]);
     } catch (error) {
       if (result) result.textContent = `Não foi possível salvar: ${error.message}`;
     } finally {
