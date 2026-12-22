@@ -40,11 +40,21 @@ $('#sync-sales')?.addEventListener('click', async event => {
   const button = event.currentTarget;
   button.disabled = true;
   try {
-    const result = await api('/api/affiliate/sync/shopee', { method: 'POST' });
-    banner(`Shopee sincronizada: ${result.synced} conversão(ões) dos últimos ${result.windowDays} dias. Mercado Livre continua por lançamento manual.`);
+    const [shopee, ml] = await Promise.allSettled([
+      api('/api/affiliate/sync/shopee', { method: 'POST' }),
+      api('/api/affiliate/sync/mercadolivre', { method: 'POST' })
+    ]);
+    const parts = [];
+    parts.push(shopee.status === 'fulfilled'
+      ? `Shopee sincronizada: ${shopee.value.synced} conversão(ões) dos últimos ${shopee.value.windowDays} dias.`
+      : `Shopee falhou: ${shopee.reason.message}`);
+    parts.push(ml.status === 'fulfilled'
+      ? `Mercado Livre sincronizado: ${ml.value.synced} venda(s) do painel.`
+      : `Mercado Livre falhou: ${ml.reason.message}`);
+    banner(parts.join(' '));
     await Promise.allSettled([loadOverview(), loadSales()]);
   } catch (error) {
-    banner(`Falha ao sincronizar a Shopee: ${error.message}`);
+    banner(`Falha ao sincronizar: ${error.message}`);
   } finally {
     button.disabled = false;
   }
