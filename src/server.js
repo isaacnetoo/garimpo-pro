@@ -1,4 +1,5 @@
 import express from "express";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import cors from "cors";
 import cron from "node-cron";
@@ -24,8 +25,28 @@ app.use((req,res,next)=>{res.setHeader("X-Content-Type-Options","nosniff");res.s
 app.use(cors({origin:allowedOrigins?.length?allowedOrigins:false}));
 app.use(express.json({limit:"1mb"}));
 // Basic Auth protects both the dashboard and API in production; /health remains available for uptime checks.
+// A signed session cookie keeps the admin logged in for a year, renewed on every valid access.
+const SESSION_COOKIE="garimpo_session";
+const SESSION_MAX_AGE=365*24*60*60;
+function sessionToken(){
+  const secret=process.env.ADMIN_PASSWORD||"";
+  const payload=Buffer.from(process.env.ADMIN_USER||"").toString("base64url");
+  const signature=createHmac("sha256",secret).update(`garimpo-session:${payload}`).digest("base64url");
+  return `${payload}.${signature}`;
+}
+function hasValidSession(req){
+  const cookies=Object.fromEntries(String(req.headers.cookie||"").split(";").map(part=>{const i=part.indexOf("=");return i<0?["",""]:[part.slice(0,i).trim(),part.slice(i+1).trim()];}));
+  const provided=Buffer.from(cookies[SESSION_COOKIE]||"");
+  const expected=Buffer.from(sessionToken());
+  return provided.length===expected.length && timingSafeEqual(provided,expected);
+}
+function setSessionCookie(res){
+  const secure=process.env.NODE_ENV==="production"?"; Secure":"";
+  res.setHeader("Set-Cookie",`${SESSION_COOKIE}=${sessionToken()}; Path=/; HttpOnly${secure}; SameSite=Lax; Max-Age=${SESSION_MAX_AGE}`);
+}
 app.use((req,res,next)=>{
   if (process.env.NODE_ENV !== "production" || ["/health", "/oauth/mercadolivre/callback", "/webhooks/mercadolivre"].includes(req.path)) return next();
+  if (hasValidSession(req)) { setSessionCookie(res); return next(); }
   const header=req.headers.authorization||"";
   if (!header.startsWith("Basic ")) { res.setHeader("WWW-Authenticate",'Basic realm="Garimpo Pro"'); return res.status(401).send("Autenticação necessária."); }
   let credentials=""; try { credentials=Buffer.from(header.slice(6),"base64").toString("utf8"); } catch {}
@@ -33,6 +54,7 @@ app.use((req,res,next)=>{
   const user=separator>=0?credentials.slice(0,separator):"";
   const password=separator>=0?credentials.slice(separator+1):"";
   if (user !== process.env.ADMIN_USER || password !== process.env.ADMIN_PASSWORD) { res.setHeader("WWW-Authenticate",'Basic realm="Garimpo Pro"'); return res.status(401).send("Credenciais inválidas."); }
+  setSessionCookie(res);
   next();
 });
 app.use(express.static(fileURLToPath(new URL("../web", import.meta.url))));
