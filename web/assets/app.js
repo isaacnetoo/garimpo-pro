@@ -591,6 +591,26 @@ async function testMercadoLivreConnection() {
 }
 $("#test-meli")?.addEventListener("click", testMercadoLivreConnection);
 
+async function syncMercadoLivrePanel() {
+  const button = $("#sync-meli-panel");
+  const result = $("#meli-result");
+  const pill = $("#meli-status-pill");
+  if (button) { button.disabled = true; button.textContent = "Sincronizando..."; }
+  if (result) result.textContent = "Consultando a Central de Afiliados e importando os valores disponíveis...";
+  try {
+    const data = await api("/api/affiliate/sync/mercadolivre", { method: "POST" });
+    if (pill) { pill.textContent = "Sessão do painel validada"; pill.className = "status-pill"; }
+    if (result) result.textContent = "Sincronização concluída · " + (data.synced ?? 0) + " registro(s) importado(s) · vendas " + fmtMoney(data.grossAmount ?? 0) + " · comissão " + fmtMoney(data.commissionAmount ?? 0) + fmtCheckedAt(data.syncedAt);
+    await Promise.allSettled([loadIntegrations(), loadSales(), loadOverview()]);
+  } catch (error) {
+    if (pill) { pill.textContent = "Falha na sincronização"; pill.className = "status-pill"; }
+    if (result) result.textContent = error.message;
+  } finally {
+    if (button) { button.disabled = false; button.textContent = "Sincronizar vendas e comissões"; }
+  }
+}
+$("#sync-meli-panel")?.addEventListener("click", syncMercadoLivrePanel);
+
 
 
 // Botão para atualizar manualmente
