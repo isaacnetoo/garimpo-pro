@@ -92,13 +92,14 @@ app.get("/api/integrations/status",asyncRoute(async(_req,res)=>{
       ok:shopeeStored?Boolean(shopeeStored.ok):Boolean(lastShopeeEvent?.imported_at||shopeeCreds)
     },
     mercado_livre:{
-      connected:Boolean(meliToken)||Boolean(meliStored?.ok),
+      connected:Boolean(meliToken)||Boolean(meliStored?.ok)||Boolean(process.env.MELI_AFFILIATE_COOKIE),
       tokenStored:Boolean(meliToken),
+      affiliatePanelCookieConfigured:Boolean(process.env.MELI_AFFILIATE_COOKIE),
       tokenExpiresAt:meliToken?.expires_at||null,
       enabled:config.platforms.mercadoLivre.enabled,
       lastCheckedAt:meliStored?.checkedAt||meliToken?.updated_at||null,
-      lastResult:meliStored?.message||(meliToken?"OAuth autorizado (token armazenado)":null),
-      ok:meliStored?Boolean(meliStored.ok):Boolean(meliToken),
+      lastResult:meliStored?.message||(process.env.MELI_AFFILIATE_COOKIE?"Cookie do painel configurado; sincronização inicial em execução":meliToken?"OAuth autorizado (token armazenado)":null),
+      ok:meliStored?Boolean(meliStored.ok):Boolean(meliToken||process.env.MELI_AFFILIATE_COOKIE),
       publicSearchAllowed:meliStored?.publicSearchAllowed??null
     },
     lastScan
@@ -417,9 +418,10 @@ app.post("/api/affiliate/sync/mercadolivre",asyncRoute(async(_req,res)=>{
   try{
     const result=await syncMercadoLivreAffiliate();
     if(result.status==="already_running")return res.status(409).json({error:"Já existe uma sincronização do Mercado Livre em andamento."});
-    await recordIntegrationStatus("mercado_livre",{ok:true,message:`Sincronização de vendas do painel concluída · ${result.synced??0} vendas`});
+    await recordIntegrationStatus("mercado_livre",{ok:true,affiliatePanelCookieConfigured:true,affiliatePanelSyncedAt:result.syncedAt,message:`Painel de afiliados sincronizado · ${result.synced??0} registro(s) importado(s)`});
     res.json(result);
   }catch(error){
+    await recordIntegrationStatus("mercado_livre",{ok:false,affiliatePanelCookieConfigured:Boolean(process.env.MELI_AFFILIATE_COOKIE),message:`Falha na sincronização do painel: ${error.message}`});
     const dbDown=["ECONNREFUSED","ENOTFOUND","ETIMEDOUT","57P03"].includes(error.code)||error instanceof AggregateError;
     res.status(dbDown?503:502).json({error:dbDown?"Banco de dados indisponível. Verifique se o Postgres está rodando e DATABASE_URL está correta.":`Falha ao sincronizar vendas do Mercado Livre: ${error.message}`});
   }
@@ -431,6 +433,28 @@ const server=app.listen(config.port,()=>console.log(`Garimpo Pro em http://local
 whatsappClient.restoreSavedWhatsAppSession()
   .then(status => console.log(`[WhatsApp] Estado após restauração automática: ${status.status}`))
   .catch(error => console.error("[WhatsApp] Não foi possível restaurar a sessão salva:", error.message));
+
+// Importa o painel de afiliados do ML uma vez ao iniciar (idempotente por mês/pedido).
+if(process.env.MELI_AFFILIATE_COOKIE){
+  syncMercadoLivreAffiliate()
+    .then(async result=>{
+      await recordIntegrationStatus("mercado_livre",{
+        ok:true,
+        affiliatePanelCookieConfigured:true,
+        affiliatePanelSyncedAt:result.syncedAt,
+        message:`Painel de afiliados sincronizado na inicialização · ${result.synced??0} registro(s) importado(s)`
+      });
+      console.log("Sync ML inicial:",{status:result.status,synced:result.synced,commissionAmount:result.commissionAmount,grossAmount:result.grossAmount});
+    })
+    .catch(async error=>{
+      await recordIntegrationStatus("mercado_livre",{
+        ok:false,
+        affiliatePanelCookieConfigured:true,
+        message:`Falha na sincronização inicial do painel: ${error.message}`
+      });
+      console.error("Sync ML inicial falhou:",error.message);
+    });
+}
 cron.schedule("*/1 * * * *",async()=>{try{await processWhatsAppQueue()}catch(e){console.error("Fila WhatsApp:",e.message)}});
-if(cron.validate(config.scanCron))cron.schedule(config.scanCron,async()=>{try{console.log("Varredura:",await runScan())}catch(e){console.error("Varredura falhou:",e.message)}try{console.log("Sync Shopee:",await syncShopeeAffiliate())}catch(e){console.error("Sync Shopee falhou:",e.message)}if(process.env.MELI_AFFILIATE_COOKIE){try{console.log("Sync ML:",await syncMercadoLivreAffiliate())}catch(e){console.error("Sync ML falhou:",e.message)}}});
+if(cron.validate(config.scanCron))cron.schedule(config.scanCron,async()=>{try{console.log("Varredura:",await runScan())}catch(e){console.error("Varredura falhou:",e.message)}try{console.log("Sync Shopee:",await syncShopeeAffiliate())}catch(e){console.error("Sync Shopee falhou:",e.message)}if(process.env.MELI_AFFILIATE_COOKIE){try{const result=await syncMercadoLivreAffiliate();await recordIntegrationStatus("mercado_livre",{ok:true,affiliatePanelCookieConfigured:true,affiliatePanelSyncedAt:result.syncedAt,message:`Painel de afiliados sincronizado · ${result.synced??0} registro(s) importado(s)`});console.log("Sync ML:",result)}catch(e){await recordIntegrationStatus("mercado_livre",{ok:false,affiliatePanelCookieConfigured:true,message:`Falha na sincronização do painel: ${e.message}`});console.error("Sync ML falhou:",e.message)}}});
 async function shutdown(){server.close();await pool.end();process.exit(0)}process.on("SIGINT",shutdown);process.on("SIGTERM",shutdown);
