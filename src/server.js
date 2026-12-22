@@ -9,6 +9,7 @@ import { runScan } from "./jobs/scan-job.js";
 import { scoreDeal } from "./services/deal-scorer.js";
 import { allSettings, getSetting, setSetting } from "./services/settings-service.js";
 import { createAffiliateLink } from "./services/affiliate-link-service.js";
+import { syncShopeeAffiliate } from "./services/shopee-affiliate-sync.js";
 import { RssCollector } from "./collectors/feeds/rss.js";
 import { enqueueQualifiedOffer } from "./services/publication-service.js";
 import { createMercadoLivreAuthorizationUrl, completeMercadoLivreAuthorization, storeMercadoLivreNotification, getValidMercadoLivreAccessToken } from "./services/mercado-livre-oauth.js";
@@ -354,6 +355,19 @@ app.post("/webhooks/mercadolivre",asyncRoute(async(req,res)=>{
 }));
 
 app.post("/api/shopee/test",asyncRoute(async(_req,res)=>{try{const {testShopeeConnection}=await import("./collectors/shopee/index.js");res.json(await testShopeeConnection());}catch(error){res.status(502).json({connected:false,message:error.message,checkedAt:new Date().toISOString()});}}));
+// Automatic Shopee sales/commission sync (conversionReport, last ~90 days).
+// Mercado Livre has no known public affiliate-report API: ML totals enter via
+// POST /api/affiliate/manual into the same affiliate_events table.
+app.post("/api/affiliate/sync/shopee",asyncRoute(async(_req,res)=>{
+  try{
+    const result=await syncShopeeAffiliate();
+    if(result.status==="already_running")return res.status(409).json({error:"Já existe uma sincronização da Shopee em andamento."});
+    res.json(result);
+  }catch(error){
+    const dbDown=["ECONNREFUSED","ENOTFOUND","ETIMEDOUT","57P03"].includes(error.code)||error instanceof AggregateError;
+    res.status(dbDown?503:502).json({error:dbDown?"Banco de dados indisponível. Verifique se o Postgres está rodando e DATABASE_URL está correta.":`Falha ao sincronizar vendas da Shopee: ${error.message}`});
+  }
+}));
 app.post("/api/scan",asyncRoute(async(_req,res)=>{const result=await runScan();if(result.status==="already_running")return res.status(409).json({error:"Já existe uma varredura em andamento."});res.json(result);}));
 app.post("/api/evaluate",asyncRoute(async(req,res)=>{const q=await getSetting("qualification",{});res.json(scoreDeal(req.body,q));}));
 app.use((err,_req,res,_next)=>{console.error(err);const dbDown=["ECONNREFUSED","ENOTFOUND","ETIMEDOUT","57P03"].includes(err.code)||err instanceof AggregateError;res.status(dbDown?503:500).json({error:dbDown?"Banco de dados indisponível. Verifique se o Postgres está rodando e DATABASE_URL está correta.":process.env.NODE_ENV==="production"?"Erro interno do servidor":err.message||"Erro interno do servidor"});});
@@ -362,5 +376,5 @@ whatsappClient.restoreSavedWhatsAppSession()
   .then(status => console.log(`[WhatsApp] Estado após restauração automática: ${status.status}`))
   .catch(error => console.error("[WhatsApp] Não foi possível restaurar a sessão salva:", error.message));
 cron.schedule("*/1 * * * *",async()=>{try{await processWhatsAppQueue()}catch(e){console.error("Fila WhatsApp:",e.message)}});
-if(cron.validate(config.scanCron))cron.schedule(config.scanCron,async()=>{try{console.log("Varredura:",await runScan())}catch(e){console.error("Varredura falhou:",e.message)}});
+if(cron.validate(config.scanCron))cron.schedule(config.scanCron,async()=>{try{console.log("Varredura:",await runScan())}catch(e){console.error("Varredura falhou:",e.message)}try{console.log("Sync Shopee:",await syncShopeeAffiliate())}catch(e){console.error("Sync Shopee falhou:",e.message)}});
 async function shutdown(){server.close();await pool.end();process.exit(0)}process.on("SIGINT",shutdown);process.on("SIGTERM",shutdown);

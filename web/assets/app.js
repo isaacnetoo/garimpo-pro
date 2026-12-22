@@ -34,9 +34,18 @@ $('#menu').onclick = () => $('#sidebar').classList.toggle('open');
 // Ações de interface que ainda dependem de integrações externas.
 $('#overview-period')?.addEventListener('change', () => loadOverview());
 
-$('#sync-sales')?.addEventListener('click', () => {
-  banner('Sincronização indisponível: as integrações de vendas e comissões da Shopee e do Mercado Livre ainda aguardam liberação de API.');
-  go('integrations');
+$('#sync-sales')?.addEventListener('click', async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const result = await api('/api/affiliate/sync/shopee', { method: 'POST' });
+    banner(`Shopee sincronizada: ${result.synced} conversão(ões) dos últimos ${result.windowDays} dias. Mercado Livre continua por lançamento manual.`);
+    loadOverview();
+  } catch (error) {
+    banner(`Falha ao sincronizar a Shopee: ${error.message}`);
+  } finally {
+    button.disabled = false;
+  }
 });
 
 $('#add-source')?.addEventListener('click', () => {

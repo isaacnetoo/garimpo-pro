@@ -205,3 +205,9 @@ npm run dev
 ### Segurança
 
 Nunca envie o arquivo `.env`, a pasta `~/.garimpo-pro/whatsapp-session` ou o volume do PostgreSQL para terceiros. Não publique o painel local diretamente na internet sem autenticação e proteção adequadas.
+
+## Vendas e comissões de afiliado (sincronização automática)
+
+- **Shopee (automático):** o serviço `src/services/shopee-affiliate-sync.js` busca as conversões dos últimos ~90 dias via `conversionReport` da Affiliate Open API (mesmo endpoint GraphQL e assinatura SHA256 do coletor, credenciais `SHOPEE_APP_ID`/`SHOPEE_APP_SECRET`), com paginação por `scrollId`, e grava/atualiza em `affiliate_events` (`platform='shopee'`, idempotente por conversão, sem apagar lançamentos manuais). Roda junto de cada varredura agendada e na hora pelo botão **Sincronizar** em Vendas e comissões ou `POST /api/affiliate/sync/shopee`. Comissão é a estimada (`estimatedTotalCommission`) até a validação da Shopee; status `approved` só para conversões concluídas/validadas.
+  - **Atenção à duplicidade:** se você também lançar manualmente o total mensal da Shopee (`manual:AAAA-MM`), os dois somam nos KPIs. Com a sincronização ativa, use o lançamento manual só para meses fora da janela de ~90 dias — ou zere o lançamento manual do mês sincronizado.
+- **Mercado Livre (manual por enquanto):** não há API pública conhecida de relatório de afiliado do Mercado Livre. A estrutura é a mesma tabela `affiliate_events`; os totais do ML entram pelo lançamento manual mensal (`POST /api/affiliate/manual` / formulário na Visão geral) até existir uma API oficial. Nenhum endpoint foi inventado para isso.

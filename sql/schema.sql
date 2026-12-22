@@ -174,3 +174,9 @@ ALTER TABLE affiliate_events ADD COLUMN IF NOT EXISTS orders_count INTEGER NOT N
 CREATE UNIQUE INDEX IF NOT EXISTS idx_affiliate_events_manual_month
   ON affiliate_events(platform, external_order_id)
   WHERE external_order_id LIKE 'manual:%';
+
+-- Automatic affiliate sync (e.g. Shopee conversionReport): idempotent per
+-- platform + external order/conversion id, never touching manual entries.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_affiliate_events_external
+  ON affiliate_events(platform, external_order_id)
+  WHERE external_order_id IS NOT NULL AND external_order_id NOT LIKE 'manual:%';
