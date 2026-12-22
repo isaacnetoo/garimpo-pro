@@ -1,6 +1,7 @@
 import whatsapp from 'whatsapp-web.js';
 import QRCode from 'qrcode';
 import { mkdir, access } from 'node:fs/promises';
+import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,6 +38,47 @@ async function resolveSessionPath() {
   }
   WHATSAPP_SESSION_PATH = stableSessionPath;
   return stableSessionPath;
+}
+
+// No Render, o Chrome precisa ficar dentro do projeto (.cache/puppeteer):
+// o cache padrao (~/.cache/puppeteer) nao acompanha o artefato do deploy.
+// O build (render.yaml) instala o Chrome nesse diretorio; aqui localizamos
+// o executavel mesmo se PUPPETEER_CACHE_DIR nao estiver definido no runtime.
+export function resolveChromeExecutablePath() {
+  if (process.env.PUPPETEER_EXECUTABLE_PATH) {
+    return process.env.PUPPETEER_EXECUTABLE_PATH;
+  }
+  const cacheDirs = [
+    process.env.PUPPETEER_CACHE_DIR
+      ? (isAbsolute(process.env.PUPPETEER_CACHE_DIR)
+          ? process.env.PUPPETEER_CACHE_DIR
+          : resolve(PROJECT_ROOT, process.env.PUPPETEER_CACHE_DIR))
+      : null,
+    resolve(PROJECT_ROOT, '.cache', 'puppeteer')
+  ].filter(Boolean);
+  const candidates = [
+    ['chrome-linux64', 'chrome'],
+    ['chrome-linux', 'chrome'],
+    ['chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'],
+    ['chrome-mac-x64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'],
+    ['chrome-win64', 'chrome.exe']
+  ];
+  for (const cacheDir of [...new Set(cacheDirs)]) {
+    const chromeDir = resolve(cacheDir, 'chrome');
+    let versions = [];
+    try {
+      versions = readdirSync(chromeDir).sort().reverse();
+    } catch {
+      continue;
+    }
+    for (const version of versions) {
+      for (const parts of candidates) {
+        const executable = resolve(chromeDir, version, ...parts);
+        if (existsSync(executable)) return executable;
+      }
+    }
+  }
+  return undefined;
 }
 
 let client;
@@ -86,7 +128,14 @@ export async function connectWhatsApp() {
       }),
       puppeteer: {
         headless: true,
-        args: ['--no-sandbox', '--disable-setuid-sandbox']
+        executablePath: resolveChromeExecutablePath(),
+        args: [
+          '--no-sandbox',
+          '--disable-setuid-sandbox',
+          '--disable-dev-shm-usage',
+          '--disable-gpu',
+          '--no-first-run'
+        ]
       },
       takeoverOnConflict: true,
       takeoverTimeoutMs: 0

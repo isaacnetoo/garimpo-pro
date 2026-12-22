@@ -11,7 +11,8 @@
     "test": "node --test",
     "db:init": "node src/jobs/init-db.js",
     "check": "node --check src/server.js",
-    "shopee:test": "node scripts/shopee-connection.js"
+    "shopee:test": "node scripts/shopee-connection.js",
+    "puppeteer:install": "puppeteer browsers install chrome"
   },
   "dependencies": {
     "cors": "^2.8.5",

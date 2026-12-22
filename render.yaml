@@ -3,7 +3,7 @@ services:
     name: garimpo-pro
     runtime: node
     plan: free
-    buildCommand: PUPPETEER_SKIP_DOWNLOAD=true npm ci
+    buildCommand: PUPPETEER_CACHE_DIR=/opt/render/project/src/.cache/puppeteer npm ci && PUPPETEER_CACHE_DIR=/opt/render/project/src/.cache/puppeteer ./node_modules/.bin/puppeteer browsers install chrome
     startCommand: npm run db:init && npm start
     healthCheckPath: /health
     envVars:
@@ -35,6 +35,8 @@ services:
         sync: false
       - key: MELI_REDIRECT_URI
         sync: false
+      - key: PUPPETEER_CACHE_DIR
+        value: /opt/render/project/src/.cache/puppeteer
       - key: WHATSAPP_ENABLED
         value: "false"
       - key: WHATSAPP_AUTO_SEND
