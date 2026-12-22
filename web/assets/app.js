@@ -221,8 +221,7 @@ async function loadSales() {
               <span class="offer-meta">${when ? new Date(when).toLocaleString('pt-BR') : '—'} · ${fmtInt(e.orders_count ?? 1)} pedido(s)</span>
             </div>
             <div class="offer-side">
-              <strong>${Number(e.gross_amount) > 0 ? fmtMoney(e.gross_amount) : '—'}</strong>
-              <span class="offer-score">Comissão ${fmtMoney(e.commission_amount)}</span>
+              <strong>Comissão ${fmtMoney(e.commission_amount)}</strong>
               <span class="offer-status ${e.status === 'approved' ? 'qualified' : e.status === 'cancelled' ? 'rejected' : 'monitoring'}">${statusLabel(e.status)}</span>
             </div>
           </div>`;
