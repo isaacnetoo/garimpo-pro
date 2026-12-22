@@ -221,7 +221,12 @@ export async function syncMercadoLivreAffiliate({ cookie = process.env.MELI_AFFI
         let data;
         try { data = JSON.parse(result.text); } catch { continue; }
         const found = collectSales(data);
-        console.log(`[ML sync] ganancias ${win.month} HTTP 200; vendas reconhecidas: ${found.length}; chaves do topo: ${Array.isArray(data) ? "(array)" : Object.keys(data || {}).join(",")}`);
+        const itemList = data?.item_list;
+        const firstItem = Array.isArray(itemList) ? itemList[0] : null;
+        const itemShape = firstItem && typeof firstItem === "object"
+          ? Object.fromEntries(Object.entries(firstItem).map(([key, value]) => [key, Array.isArray(value) ? "array" : value === null ? "null" : typeof value]))
+          : null;
+        console.log("[ML sync] ganancias " + win.month + " HTTP 200; vendas reconhecidas: " + found.length + "; item_list: " + (Array.isArray(itemList) ? itemList.length : typeof itemList) + "; campos do primeiro item: " + JSON.stringify(itemShape) + "; chaves do topo: " + (Array.isArray(data) ? "(array)" : Object.keys(data || {}).join(",")));
         if (found.length) {
           for (const node of found) { const e = normalizeSale(node); if (e) events.push(e); }
         } else {
