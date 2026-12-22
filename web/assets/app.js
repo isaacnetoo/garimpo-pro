@@ -525,8 +525,16 @@ async function loadIntegrations(){
     if(sp){ sp.textContent=shopee.connected?"Conectada":(shopee.credentialsConfigured?"Credenciais configuradas":"Não conectada"); sp.className="status-pill"; }
     if(sr && shopee.lastResult) sr.textContent=`${shopee.lastResult}${fmtCheckedAt(shopee.lastCheckedAt)}`;
     const mp=$("#meli-status-pill"), mr=$("#meli-result");
-    if(mp){ mp.textContent=meli.connected?(meli.publicSearchAllowed===false?"OAuth válido · busca restrita":"Conectado"):"Não conectado"; mp.className="status-pill"; }
-    if(mr && meli.lastResult) mr.textContent=`${meli.lastResult}${fmtCheckedAt(meli.lastCheckedAt)}`;
+    if(mp){
+      if(meli.affiliatePanelCookieConfigured && meli.ok) mp.textContent="Sessão do painel validada";
+      else if(meli.affiliatePanelCookieConfigured && meli.ok===false) mp.textContent="Falha ao validar sessão";
+      else if(meli.affiliatePanelCookieConfigured) mp.textContent="Sessão configurada";
+      else mp.textContent=meli.tokenStored?"OAuth válido · painel não configurado":"Não conectado";
+      mp.className="status-pill";
+    }
+    if(mr){
+      mr.textContent=(meli.lastResult || (meli.affiliatePanelCookieConfigured?"Sessão do painel cadastrada; aguardando sincronização.":"Configure a sessão da Central de Afiliados para importar vendas e comissões."))+`${fmtCheckedAt(meli.lastCheckedAt)}`;
+    }
   }catch{ /* mantém o estado atual da tela */ }
 }
 
