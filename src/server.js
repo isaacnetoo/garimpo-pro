@@ -1,4 +1,5 @@
 import express from "express";
+import { fileURLToPath } from "node:url";
 import cors from "cors";
 import cron from "node-cron";
 import { config } from "./config.js";
@@ -34,9 +35,9 @@ app.use((req,res,next)=>{
   if (user !== process.env.ADMIN_USER || password !== process.env.ADMIN_PASSWORD) { res.setHeader("WWW-Authenticate",'Basic realm="Garimpo Pro"'); return res.status(401).send("Credenciais inválidas."); }
   next();
 });
-app.use(express.static("web"));
+app.use(express.static(fileURLToPath(new URL("../web", import.meta.url))));
 const asyncRoute=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
-app.get("/health",asyncRoute(async(_req,res)=>{await query("SELECT 1");res.json({ok:true,service:"garimpo-pro",database:"connected",integrations:{shopee:config.platforms.shopee.enabled?"enabled":"waiting_credentials",mercado_livre:config.platforms.mercadoLivre.enabled?"enabled":"disabled",whatsapp:config.whatsapp.enabled?"configured":"pending_provider"}})}));
+app.get("/health",asyncRoute(async(_req,res)=>{try{await query("SELECT 1");}catch(e){return res.status(503).json({ok:false,service:"garimpo-pro",database:"disconnected",error:e.code||e.message||"database_unavailable"});}res.json({ok:true,service:"garimpo-pro",database:"connected",integrations:{shopee:config.platforms.shopee.enabled?"enabled":"waiting_credentials",mercado_livre:config.platforms.mercadoLivre.enabled?"enabled":"disabled",whatsapp:config.whatsapp.enabled?"configured":"pending_provider"}})}));
 app.get("/api/dashboard",asyncRoute(async(_req,res)=>{const [totals,scans,groups,sources,pubs,commission]=await Promise.all([
  query("SELECT status,COUNT(*)::int total FROM offers GROUP BY status"),query("SELECT id,started_at,finished_at,status,products_found,products_qualified,products_rejected FROM scan_logs ORDER BY started_at DESC LIMIT 10"),query("SELECT COUNT(*)::int total,COUNT(*) FILTER(WHERE active)::int active FROM publication_groups"),query("SELECT COUNT(*)::int total,COUNT(*) FILTER(WHERE active)::int active FROM sources"),query("SELECT status,COUNT(*)::int total FROM publications GROUP BY status"),query("SELECT COALESCE(SUM(commission_amount) FILTER(WHERE status='approved'),0)::numeric(12,2) approved,COALESCE(SUM(commission_amount) FILTER(WHERE status IN ('pending','processing')),0)::numeric(12,2) pending FROM affiliate_events")]);res.json({totals:totals.rows,scans:scans.rows,groups:groups.rows[0],sources:sources.rows[0],publications:pubs.rows,commissions:commission.rows[0]});}));
 app.get("/api/offers",asyncRoute(async(req,res)=>{const status=String(req.query.status||"qualified");const limit=Math.min(Math.max(Number(req.query.limit||50),1),200);const r=await query("SELECT id,platform,external_id,title,category,product_url,affiliate_url,image_url,current_price,previous_price,rating,review_count,score,status,rejection_reason,last_seen_at FROM offers WHERE ($1='all' OR status=$1) ORDER BY score DESC,last_seen_at DESC LIMIT $2",[status,limit]);res.json(r.rows)}));

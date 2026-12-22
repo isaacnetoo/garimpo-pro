@@ -106,9 +106,17 @@ export async function completeMercadoLivreAuthorization({ code, state, error: oa
 }
 
 export async function getValidMercadoLivreAccessToken() {
-  const saved = await query(
-    "SELECT user_id, access_token, refresh_token, expires_at FROM meli_oauth_tokens ORDER BY updated_at DESC LIMIT 1"
-  );
+  let saved;
+  try {
+    saved = await query(
+      "SELECT user_id, access_token, refresh_token, expires_at FROM meli_oauth_tokens ORDER BY updated_at DESC LIMIT 1"
+    );
+  } catch (error) {
+    // Sem banco (ex.: localhost sem Postgres) a busca pública/testes não devem
+    // quebrar: cai para o token de ambiente, se houver.
+    console.error("[Mercado Livre] Não foi possível ler o token salvo:", error.message || error.code || error);
+    return process.env.MELI_ACCESS_TOKEN || null;
+  }
   if (!saved.rowCount) return process.env.MELI_ACCESS_TOKEN || null;
   const token = saved.rows[0];
   if (new Date(token.expires_at).getTime() > Date.now() + 120000) return token.access_token;

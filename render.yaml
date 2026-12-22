@@ -20,7 +20,7 @@ services:
       - key: ADMIN_PASSWORD
         sync: false
       - key: SHOPEE_ENABLED
-        value: "true"
+        value: "false"
       - key: SHOPEE_APP_ID
         sync: false
       - key: SHOPEE_APP_SECRET
@@ -28,7 +28,7 @@ services:
       - key: SHOPEE_API_URL
         value: https://open-api.affiliate.shopee.com.br/graphql
       - key: MELI_ENABLED
-        value: "false"
+        value: "true"
       - key: MELI_CLIENT_ID
         sync: false
       - key: MELI_CLIENT_SECRET

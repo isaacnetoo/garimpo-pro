@@ -18,7 +18,9 @@ export class ShopeeCollector extends BaseCollector {
     const payload = JSON.stringify({ query });
     const timestamp = Math.floor(Date.now() / 1000).toString();
     const signature = createHash("sha256").update(this.appId + timestamp + payload + this.secret).digest("hex");
-    const response = await this.fetch(ENDPOINT, { method:"POST", headers:{ Authorization:`SHA256 Credential=${this.appId}, Timestamp=${timestamp}, Signature=${signature}`, "Content-Type":"application/json", Accept:"application/json" }, body:payload, signal:AbortSignal.timeout(25000) });
+    let response;
+    try { response = await this.fetch(ENDPOINT, { method:"POST", headers:{ Authorization:`SHA256 Credential=${this.appId}, Timestamp=${timestamp}, Signature=${signature}`, "Content-Type":"application/json", Accept:"application/json" }, body:payload, signal:AbortSignal.timeout(25000) }); }
+    catch (e) { throw new Error(e.name === "TimeoutError" || e.name === "AbortError" ? "Shopee API não respondeu em 25s (timeout). Verifique rede/endpoint e tente de novo." : `Falha de rede ao chamar a Shopee: ${e.message}`); }
     const raw = await response.text(); let json;
     try { json = JSON.parse(raw); } catch { throw new Error(`Resposta não JSON da Shopee (HTTP ${response.status}).`); }
     if (!response.ok) throw new Error(`Shopee HTTP ${response.status}: ${(raw || "").slice(0,300)}`);
