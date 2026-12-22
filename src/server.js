@@ -289,6 +289,26 @@ app.get("/api/affiliate/accounts",asyncRoute(async(_req,res)=>res.json((await qu
 app.post("/api/affiliate/accounts",asyncRoute(async(req,res)=>{const {ownerLabel,platform,accountLabel}=req.body;if(!ownerLabel||!platform||!['shopee','mercado_livre'].includes(platform))return res.status(400).json({error:"Informe ownerLabel e uma plataforma válida."});const r=await query("INSERT INTO affiliate_accounts(owner_label,platform,account_label) VALUES($1,$2,$3) ON CONFLICT(owner_label,platform) DO UPDATE SET account_label=EXCLUDED.account_label RETURNING id,owner_label,platform,account_label,status",[ownerLabel,platform,accountLabel||null]);res.status(201).json(r.rows[0]);}));
 app.get("/api/affiliate/summary",asyncRoute(async(_req,res)=>{await ensureAffiliateOrdersColumn();const r=await query("SELECT COALESCE(SUM(gross_amount),0)::numeric(12,2) gross,COALESCE(SUM(commission_amount) FILTER(WHERE status='approved'),0)::numeric(12,2) approved_commission,COALESCE(SUM(commission_amount) FILTER(WHERE status IN ('pending','processing')),0)::numeric(12,2) pending_commission,COALESCE(SUM(orders_count),0)::int orders FROM affiliate_events");const approved=Number(r.rows[0].approved_commission);res.json({...r.rows[0],split:{owner1:(approved/2).toFixed(2),owner2:(approved/2).toFixed(2),rule:'50/50 sobre comissão aprovada'}})}));
 app.get("/api/affiliate/events",asyncRoute(async(req,res)=>{await ensureAffiliateOrdersColumn();const limit=Math.min(Math.max(Number(req.query.limit||50),1),500);const r=await query("SELECT e.id,e.platform,e.external_order_id,e.gross_amount,e.commission_amount,e.orders_count,e.status,e.occurred_at,e.imported_at,a.owner_label FROM affiliate_events e LEFT JOIN affiliate_accounts a ON a.id=e.affiliate_account_id ORDER BY COALESCE(e.occurred_at,e.imported_at) DESC,e.id DESC LIMIT $1",[limit]);res.json(r.rows)}));
+app.get("/api/affiliate/breakdowns",asyncRoute(async(req,res)=>{
+  const platform=String(req.query.platform||"mercado_livre");
+  const period=String(req.query.period||"");
+  const limit=Math.min(Math.max(Number(req.query.limit||100),1),500);
+  if(!["mercado_livre","shopee"].includes(platform))return res.status(400).json({error:"Plataforma inválida."});
+  await query(`CREATE TABLE IF NOT EXISTS affiliate_metric_breakdowns (
+    id BIGSERIAL PRIMARY KEY, platform VARCHAR(30) NOT NULL, period_month VARCHAR(7) NOT NULL,
+    dimension_key VARCHAR(64) NOT NULL, dimension_label TEXT NOT NULL,
+    clicks BIGINT NOT NULL DEFAULT 0, quantity BIGINT NOT NULL DEFAULT 0,
+    earnings NUMERIC(12,2) NOT NULL DEFAULT 0, conversion_rate NUMERIC(12,4) NOT NULL DEFAULT 0,
+    touchpoints BIGINT NOT NULL DEFAULT 0, imported_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    raw_data JSONB, UNIQUE(platform,period_month,dimension_key)
+  )`);
+  const result=await query(`SELECT id,platform,period_month,dimension_label,clicks,quantity,
+    earnings,conversion_rate,touchpoints,imported_at
+    FROM affiliate_metric_breakdowns
+    WHERE platform=$1 AND ($2='' OR period_month=$2)
+    ORDER BY period_month DESC,earnings DESC,clicks DESC LIMIT $3`,[platform,period,limit]);
+  res.json(result.rows);
+}));
 app.get("/api/publications",asyncRoute(async(_req,res)=>res.json((await query("SELECT p.*,o.title,g.name group_name FROM publications p JOIN offers o ON o.id=p.offer_id JOIN publication_groups g ON g.id=p.group_id ORDER BY p.created_at DESC LIMIT 200")).rows)));
 app.post("/api/publications/queue",asyncRoute(async(req,res)=>{
   const offerId=Number(req.body.offerId);
